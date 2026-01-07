@@ -691,33 +691,35 @@ const DebtTable: React.FC<DebtTableProps> = ({
       'https://araguaina.prodataweb.inf.br/sig/app.html#/servicosonline/debito-contribuinte';
     const sigUrl = cndUrl || defaultUrl;
 
-    // Abrir em nova aba
-    const newWindow = window.open(sigUrl, '_blank');
+    // Mostrar modal com instruções IMEDIATAMENTE ao clicar
+    setShowCNDModal(true);
 
-    if (newWindow) {
-      // Mostrar modal com instruções
-      setShowCNDModal(true);
+    // Abrir link em nova aba APÓS 3 segundos
+    setTimeout(() => {
+      const newWindow = window.open(sigUrl, '_blank');
 
-      // Tentar automatizar após a página carregar (pode não funcionar devido a CORS)
-      setTimeout(() => {
-        try {
-          // Tentar injetar script via postMessage (requer que a página externa esteja preparada)
-          newWindow.postMessage(
-            {
-              type: 'FILL_CPF_CNPJ',
-              cpfCnpj: cpfCnpjLimpo,
-            },
-            '*'
-          );
-        } catch (e) {
-          logger.debug('Automação parcial: A página será aberta e você precisará seguir as instruções.');
-        }
-      }, 2000);
-    } else {
-      toast.error(
-        'Não foi possível abrir a página. Verifique se os pop-ups estão bloqueados.'
-      );
-    }
+      if (newWindow) {
+        // Tentar automatizar após a página carregar (pode não funcionar devido a CORS)
+        setTimeout(() => {
+          try {
+            // Tentar injetar script via postMessage (requer que a página externa esteja preparada)
+            newWindow.postMessage(
+              {
+                type: 'FILL_CPF_CNPJ',
+                cpfCnpj: cpfCnpjLimpo,
+              },
+              '*'
+            );
+          } catch (e) {
+            logger.debug('Automação parcial: A página será aberta e você precisará seguir as instruções.');
+          }
+        }, 2000);
+      } else {
+        toast.error(
+          'Não foi possível abrir a página. Verifique se os pop-ups estão bloqueados.'
+        );
+      }
+    }, 4000);
   };
 
   const handleExportToExcel = () => {
@@ -2648,18 +2650,18 @@ const DebtTable: React.FC<DebtTableProps> = ({
                   <ol className="space-y-3 list-decimal list-inside">
                     <li className="text-sm text-gray-700">
                       <span className="font-semibold">
-                        Clique no botão "Pesquisar"
-                      </span>{' '}
-                      na página do SIG
-                    </li>
-                    <li className="text-sm text-gray-700">
-                      <span className="font-semibold">
                         Preencha o CPF/CNPJ:
                       </span>{' '}
                       <span className="font-mono bg-gray-100 px-2 py-1 rounded">
                         {taxpayer.cpfCnpj.replace(/\D/g, '')}
                       </span>{' '}
                       (apenas números)
+                    </li>
+                    <li className="text-sm text-gray-700">
+                      <span className="font-semibold">
+                        Clique no botão "Pesquisar"
+                      </span>{' '}
+                      na página do SIG
                     </li>
                     <li className="text-sm text-gray-700">
                       <span className="font-semibold">

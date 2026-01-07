@@ -83,7 +83,7 @@ export default function HomePage() {
       id: 'consulta-debitos',
       title: 'Consulta de Débitos do Contribuinte',
       description:
-        'Consulte débitos tributários, DUAMs e informações de contribuintes',
+        'Consulte débitos tributários, DUAMs, Certidão Negativa de Débitos (CND) e informações de contribuintes',
       icon: (
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -106,7 +106,7 @@ export default function HomePage() {
       id: 'consulta-debitos-imovel',
       title: 'Consulta de Débitos de Imóvel',
       description:
-        'Consulte débitos tributários vinculados a um imóvel específico',
+        'Consulte débitos tributários ou Certidão Negativa de Débitos (CND) vinculados a um imóvel específico',
       icon: (
         <svg
           xmlns="http://www.w3.org/2000/svg"
