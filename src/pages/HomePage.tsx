@@ -175,15 +175,31 @@ export default function HomePage() {
     <div className="min-h-screen flex flex-col bg-[var(--color-gray-50)]">
       <Header />
       <main className="flex-1 pt-[140px] md:pt-[150px]">
-        <Container maxWidth="xl" className="py-8 md:py-12">
-          <div className="text-center mb-12">
-            <h1 className="text-3xl md:text-4xl font-bold text-[var(--color-gray-800)] mb-4">
-              Serviços Municipais
-            </h1>
-            <p className="text-base md:text-lg text-[var(--color-gray-600)] max-w-2xl mx-auto">
-              Acesse os serviços disponíveis da Prefeitura Municipal de Araguaína
-            </p>
+        {/* Banner com imagem de fundo */}
+        <div className="relative w-full h-[400px] md:h-[500px] overflow-hidden">
+          <img
+            src="/iptu_hero_photo.png"
+            alt="Araguaína"
+            className="w-full h-full object-cover hero-banner-image"
+          />
+          {/* Elementos decorativos no canto superior direito */}
+          <div className="absolute top-4 right-4 md:top-6 md:right-6 flex gap-2">
+            <div className="w-3 h-3 bg-yellow-400 transform rotate-45"></div>
+            <div className="w-3 h-3 bg-red-500 transform rotate-45"></div>
+            <div className="w-3 h-3 bg-green-500 transform rotate-45"></div>
+            <div className="w-3 h-3 bg-blue-500 transform rotate-45"></div>
           </div>
+          {/* Texto sobreposto centralizado */}
+          <div className="absolute inset-0 flex items-start justify-center pt-8 md:pt-12">
+            <h1 className="text-2xl md:text-3xl lg:text-4xl font-bold text-[var(--color-primary-800)] text-center px-4 max-w-4xl drop-shadow-[0_2px_4px_rgba(255,255,255,0.9)]">
+              Acesse os serviços disponíveis da Secretaria da Fazenda
+            </h1>
+          </div>
+        </div>
+        {/* Barra azul abaixo do banner */}
+        <div className="w-full h-4 bg-[var(--color-primary-900)] mb-12"></div>
+
+        <Container maxWidth="xl" className="py-8 md:py-12">
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
             {services.map(service => (

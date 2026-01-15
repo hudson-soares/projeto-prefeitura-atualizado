@@ -168,6 +168,7 @@ const DebtTable: React.FC<DebtTableProps> = ({
   const [exportingExcel, setExportingExcel] = useState(false);
   const [itemsPerPage, setItemsPerPage] = useState(20); // Quantidade inicial de itens a mostrar
   const [showCNDModal, setShowCNDModal] = useState(false);
+  const [showWhatsAppAlert, setShowWhatsAppAlert] = useState(false);
   const [hoveredGroup, setHoveredGroup] = useState<string | null>(null);
   const [expandedDuamDetails, setExpandedDuamDetails] = useState<Set<number>>(new Set());
 
@@ -204,7 +205,14 @@ const DebtTable: React.FC<DebtTableProps> = ({
       await imprimirDuam(duam, ccp, parcela, token, isTodasParcela);
     } catch (error: any) {
       logger.errorSafe(error, 'imprimirDUAM');
-      toast.error(`Erro ao gerar PDF: ${error.message || 'Erro desconhecido'}`);
+      const errorMessage = error?.message || error?.toString() || 'Erro desconhecido';
+      
+      // Verificar se é erro "Failed to fetch" e mostrar alerta com WhatsApp
+      if (errorMessage.includes('Failed to fetch') || errorMessage.includes('NetworkError') || errorMessage.includes('fetch')) {
+        setShowWhatsAppAlert(true);
+      } else {
+        toast.error(`Erro ao gerar PDF: ${errorMessage}`);
+      }
     } finally {
       setPrintingDuams(prev => {
         const newSet = new Set(prev);
@@ -2714,6 +2722,108 @@ const DebtTable: React.FC<DebtTableProps> = ({
                 className="px-4 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition-colors font-medium"
               >
                 Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Alerta - Erro ao Gerar PDF */}
+      {showWhatsAppAlert && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full">
+            <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-gray-800">
+                Erro ao Gerar PDF
+              </h3>
+              <button
+                onClick={() => setShowWhatsAppAlert(false)}
+                className="text-gray-400 hover:text-gray-600 transition-colors"
+                aria-label="Fechar"
+              >
+                <svg
+                  className="w-6 h-6"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M6 18L18 6M6 6l12 12"
+                  />
+                </svg>
+              </button>
+            </div>
+
+            <div className="px-6 py-4">
+              <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-4">
+                <div className="flex items-start gap-3">
+                  <svg
+                    className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+                    />
+                  </svg>
+                  <div>
+                    <p className="text-sm font-semibold text-red-900 mb-1">
+                      Não foi possível gerar o PDF do boleto
+                    </p>
+                    <p className="text-sm text-red-800">
+                      Ocorreu um erro de conexão ao tentar gerar o PDF. Por favor, entre em contato com a Prefeitura.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-4">
+                <div className="flex items-start gap-3">
+                  <svg
+                    className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5"
+                    fill="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982a.5.5 0 01-.63-.616l.883-3.544-.214-.361a9.87 9.87 0 01-1.516-5.031c0-5.449 4.436-9.884 9.884-9.884 2.64 0 5.122 1.03 6.98 2.898a9.825 9.825 0 012.893 6.98c0 5.449-4.436 9.884-9.884 9.884m8.884-11.532h-.01a.5.5 0 00-.5.5v.01a.5.5 0 00.5.5h.01a.5.5 0 00.5-.5v-.01a.5.5 0 00-.5-.5m-1.5 0h-.01a.5.5 0 00-.5.5v.01a.5.5 0 00.5.5h.01a.5.5 0 00.5-.5v-.01a.5.5 0 00-.5-.5m-1.5 0h-.01a.5.5 0 00-.5.5v.01a.5.5 0 00.5.5h.01a.5.5 0 00.5-.5v-.01a.5.5 0 00-.5-.5" />
+                  </svg>
+                  <div>
+                    <p className="text-sm font-semibold text-green-900 mb-2">
+                      Entre em contato com a Prefeitura
+                    </p>
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="text-sm text-green-800 font-medium">
+                        WhatsApp:
+                      </span>
+                      <a
+                        href="https://wa.me/556334125572"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm text-green-700 font-semibold hover:text-green-900 underline"
+                      >
+                        (63) 3412-5572
+                      </a>
+                    </div>
+                    <p className="text-xs text-green-700">
+                      Nossa equipe está pronta para ajudá-lo com a geração do boleto.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-gray-200 flex justify-end">
+              <button
+                onClick={() => setShowWhatsAppAlert(false)}
+                className="px-4 py-2 bg-[var(--color-institutional)] text-white rounded-lg hover:bg-[var(--color-institutional-dark)] transition-colors font-medium"
+              >
+                Entendi
               </button>
             </div>
           </div>

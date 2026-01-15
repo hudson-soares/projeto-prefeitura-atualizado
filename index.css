@@ -173,6 +173,27 @@ body {
   animation: fadeIn var(--transition-base);
 }
 
+/* === MODO DE ALTO CONTRASTE === */
+body.high-contrast-mode {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+}
+
+body.high-contrast-mode *:not(img):not(svg):not(path) {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
+}
+
+body.high-contrast-mode img.hero-banner-image {
+  filter: none !important;
+}
+
+body.high-contrast-mode img:not(.hero-banner-image),
+body.high-contrast-mode svg {
+  filter: invert(1) brightness(1.2) !important;
+}
+
 /* === RESPONSIVIDADE === */
 @media (max-width: 768px) {
   :root {
