@@ -132,7 +132,7 @@ const HomePage: React.FC<HomePageProps> = ({ onNavigateToService }) => {
             Serviços Municipais
           </h1>
           <p className="text-lg text-gray-600 max-w-2xl mx-auto">
-            Acesse os serviços disponíveis da Prefeitura Municipal de Araguaína
+            
           </p>
         </div>
 

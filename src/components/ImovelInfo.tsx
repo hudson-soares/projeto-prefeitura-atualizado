@@ -164,10 +164,8 @@ const ImovelInfo: React.FC<ImovelInfoProps> = ({
       const pageHeight = doc.internal.pageSize.getHeight();
       const margin = 10;
 
-      // Cores para as seções (RGB) - seguindo padrão iptu9
-      const corAzulClaro = [173, 216, 230]; // Light blue
-      const corVerdeClaro = [144, 238, 144]; // Light green
-      const corLaranjaClaro = [255, 218, 185]; // Light orange
+      // Cor para as seções (RGB) - tom único azul claro
+      const corAzulClaro = [175, 203, 227]; // Light blue (#AFCBE3) - mesmo tom dos cards
 
       // Função auxiliar para adicionar seção com fundo colorido (seguindo padrão iptu9)
       const adicionarSecao = (
@@ -440,7 +438,7 @@ const ImovelInfo: React.FC<ImovelInfoProps> = ({
       yPos = currentY + 8;
 
       // ENDEREÇO DO IMÓVEL (seguindo padrão iptu9)
-      yPos = adicionarSecao('ENDEREÇO DO IMÓVEL', corVerdeClaro);
+      yPos = adicionarSecao('ENDEREÇO DO IMÓVEL', corAzulClaro);
 
       currentCol = 0;
       currentY = yPos;
@@ -552,7 +550,7 @@ const ImovelInfo: React.FC<ImovelInfoProps> = ({
         dadosParaPDF.areaVerde !== undefined;
 
       if (temAreas) {
-        yPos = adicionarSecao('INFORMAÇÕES DE ÁREAS (m²)', corLaranjaClaro);
+        yPos = adicionarSecao('INFORMAÇÕES DE ÁREAS (m²)', corAzulClaro);
 
         // Grid de 3 colunas
         const colWidth3 = (pageWidth - margin * 2 - 8) / 3;
@@ -721,7 +719,7 @@ const ImovelInfo: React.FC<ImovelInfoProps> = ({
         dadosParaPDF.usoImovel;
 
       if (temConstrucao) {
-        yPos = adicionarSecao('INFORMAÇÕES DE CONSTRUÇÃO', corVerdeClaro);
+        yPos = adicionarSecao('INFORMAÇÕES DE CONSTRUÇÃO', corAzulClaro);
 
         currentCol = 0;
         currentY = yPos;
@@ -758,7 +756,7 @@ const ImovelInfo: React.FC<ImovelInfoProps> = ({
       const temMedidas = dadosParaPDF.testada1 !== undefined;
 
       if (temMedidas) {
-        yPos = adicionarSecao('MEDIDAS E DIMENSÕES (m)', corLaranjaClaro);
+        yPos = adicionarSecao('MEDIDAS E DIMENSÕES (m)', corAzulClaro);
 
         currentCol = 0;
         currentY = yPos;
@@ -1165,31 +1163,101 @@ const ImovelInfo: React.FC<ImovelInfoProps> = ({
         yPos = currentY + 8;
       }
 
-      // Rodapé (seguindo padrão iptu9)
+      // Rodapé estilo Prefeitura de Araguaína
       // Verificar se há espaço suficiente antes de adicionar o rodapé
-      // O rodapé precisa de aproximadamente 20mm de espaço (15mm para primeira linha + 4mm para segunda linha)
-      if (yPos > pageHeight - 25) {
+      if (yPos > pageHeight - 35) {
         doc.addPage();
         yPos = 20;
       }
 
-      // Adicionar o rodapé na posição correta
-      const footerY = pageHeight - 15;
-      doc.setFontSize(6);
+      const footerStartY = pageHeight - 30;
+      const footerHeight = 28;
+
+      // Linha cinza no topo do rodapé
+      doc.setDrawColor(200, 200, 200);
+      doc.setLineWidth(0.2);
+      doc.line(margin, footerStartY, pageWidth - margin, footerStartY);
+
+      // Ícone à esquerda
+      const iconX = margin + 2;
+      const iconY = footerStartY + 2;
+      const iconWidth = 30;
+      const iconHeight = 20;
+      const iconUrl = '/icone.png';
+
+      // Carregar e adicionar ícone
+      try {
+        const iconImg = new Image();
+        iconImg.crossOrigin = 'anonymous';
+        await new Promise((resolve) => {
+          iconImg.onload = () => {
+            try {
+              doc.addImage(iconImg, 'PNG', iconX, iconY, iconWidth, iconHeight);
+              resolve(true);
+            } catch (error) {
+              logger.warn('Não foi possível adicionar ícone no rodapé');
+              resolve(false);
+            }
+          };
+          iconImg.onerror = () => {
+            logger.warn('Não foi possível carregar ícone para rodapé');
+            resolve(false);
+          };
+          iconImg.src = iconUrl;
+        });
+      } catch (error) {
+        logger.warn('Erro ao carregar ícone no rodapé');
+      }
+
+      // Informações de contato no centro
+      const contactX = iconX + iconWidth + 10;
+      const contactY = footerStartY + 5;
+      
+      doc.setFontSize(7);
       doc.setFont('helvetica', 'normal');
-      doc.setTextColor(100, 100, 100);
+      doc.setTextColor(0, 0, 0);
       doc.text(
-        'Documento gerado eletronicamente pelo Portal de Consulta de Débitos Municipais',
-        pageWidth / 2,
-        footerY,
-        { align: 'center' }
+        'Rua Ademar Vicente Ferreira, N° 1.155, Centro - Araguaína-TO | 77.804-120 | (63) 3411-7159',
+        contactX,
+        contactY,
+        { align: 'left', maxWidth: pageWidth - contactX - 60 }
       );
       doc.text(
-        'Este documento é meramente informativo e não possui valor fiscal.',
-        pageWidth / 2,
-        footerY + 4,
-        { align: 'center' }
+        'gabinete.sefaz@araguaina.to.gov.br | www.araguaina.to.gov.br',
+        contactX,
+        contactY + 5,
+        { align: 'left', maxWidth: pageWidth - contactX - 60 }
       );
+
+      // Logo da Prefeitura à direita
+      const logoFooterX = pageWidth - margin - 45;
+      const logoFooterY = footerStartY + 2;
+      const logoFooterWidth = 40;
+      const logoFooterHeight = 20;
+      const logoFooterUrl = '/logo-araguaina.png';
+
+      try {
+        const logoFooterImg = new Image();
+        logoFooterImg.crossOrigin = 'anonymous';
+        await new Promise((resolve) => {
+          logoFooterImg.onload = () => {
+            try {
+              doc.addImage(logoFooterImg, 'PNG', logoFooterX, logoFooterY, logoFooterWidth, logoFooterHeight);
+              resolve(true);
+            } catch (error) {
+              logger.warn('Não foi possível adicionar logo no rodapé');
+              resolve(false);
+            }
+          };
+          logoFooterImg.onerror = () => {
+            logger.warn('Não foi possível carregar logo para rodapé');
+            resolve(false);
+          };
+          logoFooterImg.src = logoFooterUrl;
+        });
+      } catch (error) {
+        logger.warn('Erro ao carregar logo no rodapé');
+      }
 
       // Gerar blob URL e abrir em nova aba
       const pdfBlob = doc.output('blob');
