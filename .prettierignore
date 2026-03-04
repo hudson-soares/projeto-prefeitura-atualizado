@@ -1,0 +1,9 @@
+node_modules
+dist
+legacy-root-structure
+package-lock.json
+*.lock
+coverage
+.vscode
+.idea
+

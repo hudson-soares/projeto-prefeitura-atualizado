@@ -1,0 +1,5 @@
+{
+  "name": "Araguaína Tax Debt Consultant",
+  "description": "A React application to query tax debts using the Araguaína municipal API.",
+  "requestFramePermissions": []
+}
