@@ -93,12 +93,12 @@ export default function HomePage() {
       description: 'Consulte informações detalhadas sobre o imóvel',
       iconSrc: '/icon-espelho-Bwdv6Z2k.png',
     },
-    {
-      id: 'servico-4',
-      title: 'Andamento de Processo',
-      description: 'Consulte o andamento de processos administrativos',
-      iconSrc: '/icon-contribuinte-DJ0lR4rr.png', // Usando o mesmo ícone por enquanto, pode ser substituído quando houver ícone específico
-    },
+    // {
+    //   id: 'servico-4',
+    //   title: 'Andamento de Processo',
+    //   description: 'Consulte o andamento de processos administrativos',
+    //   iconSrc: '/icon-contribuinte-DJ0lR4rr.png', // Usando o mesmo ícone por enquanto, pode ser substituído quando houver ícone específico
+    // },
   ];
 
   return (
@@ -124,7 +124,7 @@ export default function HomePage() {
 
         <Container maxWidth="xl" className="py-8 md:py-12">
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
             {services.map(service => (
               <ServiceCard
                 key={service.id}
