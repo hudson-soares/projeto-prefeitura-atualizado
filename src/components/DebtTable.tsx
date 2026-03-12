@@ -11,2823 +11,910 @@ interface DebtTableProps {
   ccp: number;
   token: string;
   taxpayer?: Taxpayer | null;
-  cndUrl?: string; // URL para gerar CND (opcional, padrão: debito-contribuinte)
+  cndUrl?: string;
 }
 
+/* ─── Formatters ──────────────────────────────────────────────────────────── */
 const formatCurrency = (value: number) => {
   if (!value || isNaN(value)) return 'R$ 0,00';
-  return new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  }).format(value);
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 };
 
 const formatDate = (dateString?: string) => {
   if (!dateString) return '-';
   try {
-    const date = new Date(dateString);
-    if (isNaN(date.getTime())) return dateString;
-    return new Intl.DateTimeFormat('pt-BR').format(date);
-  } catch (e) {
-    return dateString;
-  }
+    const d = new Date(dateString);
+    if (isNaN(d.getTime())) return dateString;
+    return new Intl.DateTimeFormat('pt-BR').format(d);
+  } catch { return dateString; }
 };
 
-const formatCpfCnpj = (cpfCnpj: string): string => {
-  if (!cpfCnpj) return '-';
-  const clean = cpfCnpj.replace(/\D/g, '');
-  if (clean.length === 11) {
-    // CPF: 000.000.000-00
-    return clean.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
-  } else if (clean.length === 14) {
-    // CNPJ: 00.000.000/0000-00
-    return clean.replace(
-      /(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/,
-      '$1.$2.$3/$4-$5'
-    );
-  }
-  return cpfCnpj;
+const formatCpfCnpj = (v: string): string => {
+  if (!v) return '-';
+  const c = v.replace(/\D/g, '');
+  if (c.length === 11) return c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+  if (c.length === 14) return c.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+  return v;
 };
 
-const formatAddress = (taxpayer: Taxpayer): string => {
-  const parts: string[] = [];
-  if (taxpayer.endereco) parts.push(taxpayer.endereco);
-  if (taxpayer.numero) parts.push(`nº ${taxpayer.numero}`);
-  if (taxpayer.complemento) parts.push(taxpayer.complemento);
-  if (taxpayer.dsBairro || taxpayer.bairro)
-    parts.push(taxpayer.dsBairro || taxpayer.bairro);
-  if (taxpayer.quadra) parts.push(`Quadra ${taxpayer.quadra}`);
-  if (taxpayer.lote) parts.push(`Lote ${taxpayer.lote}`);
-  if (taxpayer.apartamento) parts.push(`Apt ${taxpayer.apartamento}`);
-  if (taxpayer.bloco) parts.push(`Bloco ${taxpayer.bloco}`);
-  if (taxpayer.dsCidade) parts.push(taxpayer.dsCidade);
-  if (taxpayer.estado) parts.push(taxpayer.estado);
-  if (taxpayer.cep) parts.push(`CEP: ${taxpayer.cep}`);
-  return parts.filter(Boolean).join(', ') || '-';
+const formatAddress = (t: Taxpayer): string => {
+  const p: string[] = [];
+  if (t.endereco) p.push(t.endereco);
+  if (t.numero) p.push(`nº ${t.numero}`);
+  if (t.complemento) p.push(t.complemento);
+  if (t.dsBairro || t.bairro) p.push(t.dsBairro || t.bairro);
+  if (t.quadra) p.push(`Quadra ${t.quadra}`);
+  if (t.lote) p.push(`Lote ${t.lote}`);
+  if (t.apartamento) p.push(`Apt ${t.apartamento}`);
+  if (t.bloco) p.push(`Bloco ${t.bloco}`);
+  if (t.dsCidade) p.push(t.dsCidade);
+  if (t.estado) p.push(t.estado);
+  if (t.cep) p.push(`CEP: ${t.cep}`);
+  return p.filter(Boolean).join(', ') || '-';
 };
 
-const isVencimentoEmAtraso = (
-  dataVenc?: string,
-  dataPgto?: string
-): boolean => {
-  if (!dataVenc) return false;
-  if (dataPgto) return false; // Se já foi pago, não está em atraso
-
+const isVencimentoEmAtraso = (dataVenc?: string, dataPgto?: string): boolean => {
+  if (!dataVenc || dataPgto) return false;
   try {
-    const vencimento = new Date(dataVenc);
-    const hoje = new Date();
-    hoje.setHours(0, 0, 0, 0);
-    vencimento.setHours(0, 0, 0, 0);
-
-    return vencimento < hoje;
-  } catch (e) {
-    return false;
-  }
+    const v = new Date(dataVenc), h = new Date();
+    h.setHours(0, 0, 0, 0); v.setHours(0, 0, 0, 0);
+    return v < h;
+  } catch { return false; }
 };
 
-const getStatusBadge = (debt: Debt, parcela?: DuamParcela) => {
-  if (debt.flagPagamentoTotal === 1) {
-    return (
-      <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
-        Pago
-      </span>
-    );
-  }
-  if (parcela && parcela.valorPago > 0) {
-    return (
-      <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-yellow-100 text-yellow-800">
-        Parcial
-      </span>
-    );
-  }
-  return (
-    <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
-      Pendente
-    </span>
-  );
-};
-
-// Função para converter Imovel[] (da API de contribuinte) para Map<CCI, DadosImovel>
-const converterImoveisParaMap = (
-  imoveis: Imovel[] | undefined
-): Map<number, DadosImovel> => {
+const converterImoveisParaMap = (imoveis: Imovel[] | undefined): Map<number, DadosImovel> => {
   const map = new Map<number, DadosImovel>();
-
-  if (!imoveis || imoveis.length === 0) {
-    return map;
-  }
-
-  imoveis.forEach(imovel => {
-    if (imovel.cci > 0) {
-      const dadosImovel: DadosImovel = {
-        codigoImovel: imovel.cci,
-        inscricaoImovel: imovel.inscricao_imovel,
-        // Mapear campos do endereço
-        nomeLogra: imovel.dsLograImovel,
-        nomeBairro: imovel.dsBairroImovel,
-        quadra: imovel.quadraImovel,
-        lote: imovel.loteImovel,
-        apto: imovel.apartamentoImovel,
-        numero: imovel.numeroImovel,
-        endereco: imovel.endereco,
-        estado: imovel.estadoImovel,
-        // Campos alternativos para compatibilidade
-        dsLograImovel: imovel.dsLograImovel,
-        dsBairroImovel: imovel.dsBairroImovel,
-        quadraImovel: imovel.quadraImovel,
-        loteImovel: imovel.loteImovel,
-        apartamentoImovel: imovel.apartamentoImovel,
-        blocoImovel: imovel.blocoImovel,
-        cepImovel: imovel.cepImovel,
-        complementoImovel: imovel.complementoImovel,
-        cdBairroImovel: imovel.cdBairroImovel,
-        cdLograImovel: imovel.cdLograImovel,
-        proprietario: imovel.proprietario,
-        telefoneImovel: imovel.telefoneImovel,
-        // Incluir todos os campos originais
-        ...imovel,
-      };
-      map.set(imovel.cci, dadosImovel);
-    }
+  if (!imoveis?.length) return map;
+  imoveis.forEach(i => {
+    if (i.cci > 0) map.set(i.cci, {
+      codigoImovel: i.cci, inscricaoImovel: i.inscricao_imovel,
+      nomeLogra: i.dsLograImovel, nomeBairro: i.dsBairroImovel,
+      quadra: i.quadraImovel, lote: i.loteImovel, apto: i.apartamentoImovel,
+      numero: i.numeroImovel, endereco: i.endereco, estado: i.estadoImovel,
+      dsLograImovel: i.dsLograImovel, dsBairroImovel: i.dsBairroImovel,
+      quadraImovel: i.quadraImovel, loteImovel: i.loteImovel,
+      apartamentoImovel: i.apartamentoImovel, blocoImovel: i.blocoImovel,
+      cepImovel: i.cepImovel, complementoImovel: i.complementoImovel,
+      cdBairroImovel: i.cdBairroImovel, cdLograImovel: i.cdLograImovel,
+      proprietario: i.proprietario, telefoneImovel: i.telefoneImovel, ...i,
+    });
   });
-
   return map;
 };
 
-const DebtTable: React.FC<DebtTableProps> = ({
-  debts,
-  ccp,
-  token,
-  taxpayer,
-  cndUrl,
+/* ─── Primitive atoms ─────────────────────────────────────────────────────── */
+
+const Spinner = () => (
+  <svg className="animate-spin h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24">
+    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+    <path className="opacity-75" fill="currentColor"
+      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
+  </svg>
+);
+
+/* Status pill */
+const StatusPill = ({ debt }: { debt: Debt }) => {
+  if (debt.flagPagamentoTotal === 1)
+    return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-700 border border-green-200">Pago</span>;
+  return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-200">Pendente</span>;
+};
+
+/* Vencimento badge */
+const VencBadge = ({ emAtraso }: { emAtraso: boolean }) => (
+  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border ${
+    emAtraso
+      ? 'bg-red-50 text-red-700 border-red-200'
+      : 'bg-green-50 text-green-700 border-green-200'
+  }`}>
+    <span className={`w-1.5 h-1.5 rounded-full ${emAtraso ? 'bg-red-500' : 'bg-green-500'}`}/>
+    {emAtraso ? 'Em Atraso' : 'Em Dia'}
+  </span>
+);
+
+/* Generic icon-button */
+const Btn = ({
+  onClick, disabled, loading, loadingLabel = '...', children, variant = 'primary', size = 'sm', className = '',
+}: {
+  onClick: (e: React.MouseEvent) => void;
+  disabled?: boolean; loading?: boolean; loadingLabel?: string;
+  children: React.ReactNode; variant?: 'primary'|'success'|'emerald'|'ghost'|'gray';
+  size?: 'xs'|'sm'|'md'; className?: string;
 }) => {
+  const colors = {
+    primary: 'bg-blue-600 hover:bg-blue-700 text-white',
+    success: 'bg-green-600 hover:bg-green-700 text-white',
+    emerald: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+    ghost:   'bg-white hover:bg-gray-50 text-gray-700 border border-gray-200',
+    gray:    'bg-gray-600 hover:bg-gray-700 text-white',
+  };
+  const sizes = { xs: 'px-2.5 py-1 text-xs', sm: 'px-3 py-1.5 text-xs', md: 'px-4 py-2 text-sm' };
+  return (
+    <button onClick={onClick} disabled={disabled || loading}
+      className={`inline-flex items-center justify-center gap-1.5 font-medium rounded-md transition-colors
+        disabled:opacity-40 disabled:cursor-not-allowed shrink-0
+        ${colors[variant]} ${sizes[size]} ${className}`}>
+      {loading ? <><Spinner />{loadingLabel}</> : children}
+    </button>
+  );
+};
+
+/* Labeled field — enforces consistent height via flex column */
+const Field = ({ label, children, className = '' }: { label: string; children: React.ReactNode; className?: string }) => (
+  <div className={`flex flex-col ${className}`}>
+    <span className="text-[10px] font-semibold uppercase tracking-widest text-gray-400 mb-1">{label}</span>
+    <div className="text-sm text-gray-800 leading-snug">{children}</div>
+  </div>
+);
+
+/* Select — uniform height used in filter row */
+const FilterSelect = ({
+  label, value, onChange, options, placeholder,
+}: { label: string; value: string; onChange: (v: string) => void; options: string[]; placeholder: string }) => (
+  <div className="flex flex-col">
+    <label className="text-[10px] font-semibold uppercase tracking-widest text-gray-400 mb-1">{label}</label>
+    <select value={value} onChange={e => onChange(e.target.value)}
+      className="h-9 w-full px-3 border border-gray-200 rounded-md text-sm text-gray-700 bg-white
+                 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent
+                 appearance-none cursor-pointer">
+      <option value="">{placeholder}</option>
+      {options.map((o, i) => <option key={i} value={o}>{o}</option>)}
+    </select>
+  </div>
+);
+
+/* Date input — uniform height */
+const DateInput = ({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) => (
+  <div className="flex flex-col">
+    <label className="text-[10px] font-semibold uppercase tracking-widest text-gray-400 mb-1">{label}</label>
+    <input type="date" value={value} onChange={e => onChange(e.target.value)}
+      className="h-9 w-full px-3 border border-gray-200 rounded-md text-sm text-gray-700 bg-white
+                 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"/>
+  </div>
+);
+
+/* Divider */
+const Divider = ({ label }: { label: string }) => (
+  <div className="flex items-center gap-3 my-1">
+    <span className="text-[10px] font-semibold uppercase tracking-widest text-gray-400 whitespace-nowrap">{label}</span>
+    <div className="flex-1 h-px bg-gray-200"/>
+  </div>
+);
+
+/* Modal */
+const Modal = ({ title, onClose, children, footer }: {
+  title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode;
+}) => (
+  <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4">
+    <div className="bg-white w-full sm:max-w-lg sm:rounded-xl shadow-2xl flex flex-col max-h-[92vh] rounded-t-2xl sm:rounded-t-xl">
+      <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between shrink-0">
+        <h3 className="text-sm font-bold text-gray-800">{title}</h3>
+        <button onClick={onClose} className="p-1.5 -mr-1 text-gray-400 hover:text-gray-600 rounded-lg transition-colors">
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div className="px-5 py-4 overflow-y-auto flex-1">{children}</div>
+      {footer && <div className="px-5 py-4 border-t border-gray-100 shrink-0 flex justify-end gap-2">{footer}</div>}
+    </div>
+  </div>
+);
+
+/* Inline info alert */
+const InfoAlert = ({ children, color = 'blue' }: { children: React.ReactNode; color?: 'blue'|'yellow'|'red'|'green' }) => {
+  const c = { blue: 'bg-blue-50 border-blue-200 text-blue-800', yellow: 'bg-yellow-50 border-yellow-200 text-yellow-800',
+              red: 'bg-red-50 border-red-200 text-red-800', green: 'bg-green-50 border-green-200 text-green-800' };
+  return <div className={`rounded-lg border px-4 py-3 text-sm ${c[color]}`}>{children}</div>;
+};
+
+/* ─── Parcela card ─────────────────────────────────────────────────────────── */
+const ParcelaCard = ({
+  parcela, debt, dadosImovel, onPrint, isPrinting,
+}: {
+  parcela: DuamParcela; debt: Debt; dadosImovel: DadosImovel | null;
+  onPrint: (e: React.MouseEvent) => void; isPrinting: boolean;
+}) => {
+  const nomeLogra  = dadosImovel?.nomeLogra  || dadosImovel?.dsLograImovel  || dadosImovel?.nomeLogradouro || dadosImovel?.logradouro;
+  const nomeBairro = dadosImovel?.nomeBairro || dadosImovel?.dsBairroImovel || dadosImovel?.bairro;
+  const quadra     = dadosImovel?.quadra     || dadosImovel?.quadraImovel;
+  const lote       = dadosImovel?.lote       || dadosImovel?.loteImovel;
+  const apto       = dadosImovel?.apto       || dadosImovel?.apartamentoImovel || dadosImovel?.apartamento;
+  const emAtraso   = isVencimentoEmAtraso(parcela.dataVencAtu || parcela.dataVenc, parcela.dataPgto);
+
+  /* Value rows — only show if > 0 */
+  const valores = [
+    { label: 'Saldo',        v: parcela.valorConvertido || parcela.valor, color: 'text-red-600 font-bold', always: true },
+    { label: 'Juros',        v: parcela.valorJuros,       color: 'text-orange-600', always: false },
+    { label: 'Multa',        v: parcela.valorMulta,       color: 'text-orange-600', always: false },
+    { label: 'Atualização',  v: parcela.valorAtualizacao, color: 'text-orange-600', always: false },
+    { label: 'Desconto',     v: parcela.valorDesconto,    color: 'text-green-600',  always: false },
+    { label: 'Valor Pago',   v: parcela.valorPago,        color: 'text-green-600 font-bold', always: false },
+    { label: 'Total Dívida', v: parcela.valorDivida || parcela.valor, color: 'text-gray-900 font-bold', always: true },
+  ].filter(row => row.always || (row.v && row.v > 0));
+
+  return (
+    <div className="rounded-xl border border-gray-200 overflow-hidden">
+
+      {/* Imóvel strip — only when data available */}
+      {dadosImovel && (nomeLogra || nomeBairro || quadra || lote || apto) && (
+        <div className="bg-blue-50/60 border-b border-blue-100 px-4 py-2.5 flex flex-wrap gap-x-4 gap-y-1">
+          {nomeLogra  && <span className="text-xs text-blue-700"><span className="font-semibold">Logradouro:</span> {nomeLogra}</span>}
+          {nomeBairro && <span className="text-xs text-blue-700"><span className="font-semibold">Bairro:</span> {nomeBairro}</span>}
+          {quadra     && <span className="text-xs text-blue-700"><span className="font-semibold">Quadra:</span> {String(quadra)}</span>}
+          {lote       && <span className="text-xs text-blue-700"><span className="font-semibold">Lote:</span> {String(lote)}</span>}
+          {apto       && <span className="text-xs text-blue-700"><span className="font-semibold">Apt:</span> {String(apto)}</span>}
+        </div>
+      )}
+
+      <div className="p-4 space-y-4">
+        {/* Top row: parcela / dates / print button — all on same baseline */}
+        <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
+          <Field label="Parcela">
+            <span className="font-bold text-base text-gray-900">{parcela.parcela}</span>
+          </Field>
+
+          <Field label="Vencimento">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span>{formatDate(parcela.dataVenc)}</span>
+              <VencBadge emAtraso={emAtraso}/>
+            </div>
+          </Field>
+
+          {parcela.dataVencAtu && (
+            <Field label="Venc. Atualizado">
+              <span>{formatDate(parcela.dataVencAtu)}</span>
+            </Field>
+          )}
+
+          {parcela.dataPgto && (
+            <Field label="Data Pagamento">
+              <span className="text-green-700 font-semibold">{formatDate(parcela.dataPgto)}</span>
+            </Field>
+          )}
+
+          {/* Print button pushed to end */}
+          <div className="ml-auto">
+            <Btn onClick={onPrint} loading={isPrinting} loadingLabel="Gerando..." variant="primary">
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                  d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+              </svg>
+              Imprimir
+            </Btn>
+          </div>
+        </div>
+
+        {/* Value grid */}
+        <div className="pt-3 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {valores.map(row => (
+            <Field key={row.label} label={row.label}>
+              <span className={row.color}>{formatCurrency(row.v)}</span>
+            </Field>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ─── Main component ───────────────────────────────────────────────────────── */
+const DebtTable: React.FC<DebtTableProps> = ({ debts, ccp, token, taxpayer, cndUrl }) => {
   const toast = useToast();
-  const [expandedDuams, setExpandedDuams] = useState<Set<number>>(new Set());
-  const [printingDuams, setPrintingDuams] = useState<Set<string>>(new Set());
-  const [generatingExtract, setGeneratingExtract] = useState(false);
-  const [exportingExcel, setExportingExcel] = useState(false);
-  const [itemsPerPage, setItemsPerPage] = useState(20); // Quantidade inicial de itens a mostrar
-  const [showCNDModal, setShowCNDModal] = useState(false);
-  const [showWhatsAppAlert, setShowWhatsAppAlert] = useState(false);
-  const [hoveredGroup, setHoveredGroup] = useState<string | null>(null);
+
   const [expandedDuamDetails, setExpandedDuamDetails] = useState<Set<number>>(new Set());
+  const [expandedGroups,      setExpandedGroups]      = useState<Set<string>>(new Set());
+  const [printingDuams,       setPrintingDuams]       = useState<Set<string>>(new Set());
+  const [generatingExtract,   setGeneratingExtract]   = useState(false);
+  const [exportingExcel,      setExportingExcel]      = useState(false);
+  const [itemsPerPage,        setItemsPerPage]        = useState(20);
+  const [showCNDModal,        setShowCNDModal]        = useState(false);
+  const [showWhatsAppAlert,   setShowWhatsAppAlert]   = useState(false);
+  const [filtersVisible,      setFiltersVisible]      = useState(false);
 
-  // Converter imoveis do taxpayer para Map<CCI, DadosImovel>
-  const dadosImoveis = useMemo(() => {
-    return converterImoveisParaMap(taxpayer?.imoveis);
-  }, [taxpayer?.imoveis]);
+  /* Filters */
+  const [filtroReceita,              setFiltroReceita]              = useState('');
+  const [filtroCCI,                  setFiltroCCI]                  = useState('');
+  const [filtroDataVencimentoInicio, setFiltroDataVencimentoInicio] = useState('');
+  const [filtroDataVencimentoFim,    setFiltroDataVencimentoFim]    = useState('');
+  const [filtroNomeLogra,            setFiltroNomeLogra]            = useState('');
+  const [filtroNomeBairro,           setFiltroNomeBairro]           = useState('');
+  const [filtroQuadra,               setFiltroQuadra]               = useState('');
+  const [filtroLote,                 setFiltroLote]                 = useState('');
+  const [filtroApto,                 setFiltroApto]                 = useState('');
 
-  // Filtros
-  const [filtroReceita, setFiltroReceita] = useState<string>('');
-  const [filtroCCI, setFiltroCCI] = useState<string>('');
-  const [filtroDataVencimentoInicio, setFiltroDataVencimentoInicio] =
-    useState<string>('');
-  const [filtroDataVencimentoFim, setFiltroDataVencimentoFim] =
-    useState<string>('');
-  const [filtroNomeLogra, setFiltroNomeLogra] = useState<string>('');
-  const [filtroNomeBairro, setFiltroNomeBairro] = useState<string>('');
-  const [filtroQuadra, setFiltroQuadra] = useState<string>('');
-  const [filtroLote, setFiltroLote] = useState<string>('');
-  const [filtroApto, setFiltroApto] = useState<string>('');
+  const dadosImoveis = useMemo(() => converterImoveisParaMap(taxpayer?.imoveis), [taxpayer?.imoveis]);
 
+  const activeFilterCount = [
+    filtroReceita, filtroCCI, filtroDataVencimentoInicio, filtroDataVencimentoFim,
+    filtroNomeLogra, filtroNomeBairro, filtroQuadra, filtroLote, filtroApto,
+  ].filter(Boolean).length;
+
+  const clearFilters = () => {
+    setFiltroReceita(''); setFiltroCCI(''); setFiltroDataVencimentoInicio('');
+    setFiltroDataVencimentoFim(''); setFiltroNomeLogra(''); setFiltroNomeBairro('');
+    setFiltroQuadra(''); setFiltroLote(''); setFiltroApto('');
+  };
+
+  useEffect(() => { setItemsPerPage(20); }, [
+    filtroReceita, filtroCCI, filtroDataVencimentoInicio, filtroDataVencimentoFim,
+    filtroNomeLogra, filtroNomeBairro, filtroQuadra, filtroLote, filtroApto,
+  ]);
+
+  /* ── handlers ──────────────────────────────────────────────────────────── */
   const handlePrintDuam = async (
-    e: React.MouseEvent,
-    duam: number,
-    parcela: number = 0,
-    isTodasParcela: boolean = false
+    e: React.MouseEvent, duam: number, parcela = 0, isTodasParcela = false
   ) => {
-    e.stopPropagation(); // Previne o toggle do expand
-
-    const printKey = `${duam}_${parcela}_${isTodasParcela}`;
-    setPrintingDuams(prev => new Set(prev).add(printKey));
-
+    e.stopPropagation();
+    const key = `${duam}_${parcela}_${isTodasParcela}`;
+    setPrintingDuams(prev => new Set(prev).add(key));
     try {
       await imprimirDuam(duam, ccp, parcela, token, isTodasParcela);
     } catch (error: any) {
       logger.errorSafe(error, 'imprimirDUAM');
-      const errorMessage = error?.message || error?.toString() || 'Erro desconhecido';
-      
-      // Verificar se é erro "Failed to fetch" e mostrar alerta com WhatsApp
-      if (errorMessage.includes('Failed to fetch') || errorMessage.includes('NetworkError') || errorMessage.includes('fetch')) {
+      const msg = error?.message || error?.toString() || '';
+      if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('fetch')) {
         setShowWhatsAppAlert(true);
-      } else {
-        toast.error(`Erro ao gerar PDF: ${errorMessage}`);
-      }
+      } else toast.error(`Erro ao gerar PDF: ${msg || 'Erro desconhecido'}`);
     } finally {
-      setPrintingDuams(prev => {
-        const newSet = new Set(prev);
-        newSet.delete(printKey);
-        return newSet;
+      setPrintingDuams(prev => { const s = new Set(prev); s.delete(key); return s; });
+    }
+  };
+
+  const toggleDuamDetails = (duam: number) =>
+    setExpandedDuamDetails(prev => { const s = new Set(prev); s.has(duam) ? s.delete(duam) : s.add(duam); return s; });
+
+  const toggleGroup = (key: string) =>
+    setExpandedGroups(prev => { const s = new Set(prev); s.has(key) ? s.delete(key) : s.add(key); return s; });
+
+  /* ── filter logic ──────────────────────────────────────────────────────── */
+  const filtrarDebitos = (): Debt[] => debts.filter(debt => {
+    const ft = typeof debt.flagPagamentoTotal === 'string' ? parseInt(debt.flagPagamentoTotal, 10) : debt.flagPagamentoTotal;
+    if (ft === 1) return false;
+    if (filtroReceita && !debt.nomeReceita?.toLowerCase().includes(filtroReceita.toLowerCase())) return false;
+    if (filtroCCI && debt.cci.toString() !== filtroCCI) return false;
+    if (filtroDataVencimentoInicio || filtroDataVencimentoFim) {
+      const di = filtroDataVencimentoInicio ? new Date(filtroDataVencimentoInicio) : null;
+      const df = filtroDataVencimentoFim    ? new Date(filtroDataVencimentoFim)    : null;
+      if (di) di.setHours(0,0,0,0); if (df) df.setHours(23,59,59,999);
+      const ok = debt.duamParcelas?.some(p => {
+        const d = new Date(p.dataVencAtu || p.dataVenc); d.setHours(0,0,0,0);
+        return (!di || d >= di) && (!df || d <= df);
       });
+      if (!ok) return false;
     }
-  };
-
-  const toggleExpand = (duam: number) => {
-    const newExpanded = new Set(expandedDuams);
-    if (newExpanded.has(duam)) {
-      newExpanded.delete(duam);
-    } else {
-      newExpanded.add(duam);
-    }
-    setExpandedDuams(newExpanded);
-  };
-
-  const toggleDuamDetails = (duam: number) => {
-    const newExpanded = new Set(expandedDuamDetails);
-    if (newExpanded.has(duam)) {
-      newExpanded.delete(duam);
-    } else {
-      newExpanded.add(duam);
-    }
-    setExpandedDuamDetails(newExpanded);
-  };
-
-  // Função para filtrar débitos
-  const filtrarDebitos = () => {
-    return debts.filter(debt => {
-      // Filtrar DUAMs integralmente pagos (flagPagamentoTotal = 1)
-      // Mesmo com somenteDivida=true, a API pode retornar DUAMs completamente pagos
-      const flagPagamentoTotalNum =
-        typeof debt.flagPagamentoTotal === 'string'
-          ? parseInt(debt.flagPagamentoTotal, 10)
-          : debt.flagPagamentoTotal;
-      if (flagPagamentoTotalNum === 1) {
-        // DUAM está integralmente pago - remover da lista
-        return false;
-      }
-
-      // flagPagamento = 1 significa parcialmente pago (ainda tem dívidas pendentes), então mantém
-
-      // Filtro por Receita
-      if (
-        filtroReceita &&
-        !debt.nomeReceita?.toLowerCase().includes(filtroReceita.toLowerCase())
-      ) {
-        return false;
-      }
-
-      // Filtro por CCI
-      if (filtroCCI && debt.cci.toString() !== filtroCCI) {
-        return false;
-      }
-
-      // Filtro por Data de Vencimento (intervalo)
-      if (filtroDataVencimentoInicio || filtroDataVencimentoFim) {
-        const dataInicio = filtroDataVencimentoInicio
-          ? new Date(filtroDataVencimentoInicio)
-          : null;
-        const dataFim = filtroDataVencimentoFim
-          ? new Date(filtroDataVencimentoFim)
-          : null;
-
-        if (dataInicio) dataInicio.setHours(0, 0, 0, 0);
-        if (dataFim) dataFim.setHours(23, 59, 59, 999);
-
-        const temParcelaNoIntervalo = debt.duamParcelas?.some(parcela => {
-          const dataVenc = new Date(parcela.dataVencAtu || parcela.dataVenc);
-          dataVenc.setHours(0, 0, 0, 0);
-
-          const dentroDoIntervalo =
-            (!dataInicio || dataVenc >= dataInicio) &&
-            (!dataFim || dataVenc <= dataFim);
-
-          return dentroDoIntervalo;
-        });
-
-        if (!temParcelaNoIntervalo) {
-          return false;
-        }
-      }
-
-      // Filtros por dados do imóvel (se houver CCI > 0)
-      if (debt.cci > 0) {
-        const dadosImovel = dadosImoveis.get(debt.cci);
-
-        if (dadosImovel) {
-          // Extrair valores com fallback para diferentes nomes de campos
-          const nomeLogra =
-            dadosImovel.endereco?.nomeLogra ||
-            dadosImovel.nomeLogra ||
-            dadosImovel.dsLograImovel ||
-            dadosImovel.nomeLogradouro ||
-            dadosImovel.logradouro;
-          const nomeBairro =
-            dadosImovel.endereco?.nomeBairro ||
-            dadosImovel.nomeBairro ||
-            dadosImovel.dsBairroImovel ||
-            dadosImovel.bairro;
-          const quadra =
-            dadosImovel.endereco?.quadra ||
-            dadosImovel.quadra ||
-            dadosImovel.quadraImovel;
-          const lote =
-            dadosImovel.endereco?.lote ||
-            dadosImovel.lote ||
-            dadosImovel.loteImovel;
-          const apto =
-            dadosImovel.endereco?.apto ||
-            dadosImovel.apto ||
-            dadosImovel.apartamentoImovel ||
-            dadosImovel.apartamento;
-
-          // Filtro por Logradouro
-          if (
-            filtroNomeLogra &&
-            (!nomeLogra ||
-              !nomeLogra.toLowerCase().includes(filtroNomeLogra.toLowerCase()))
-          ) {
-            return false;
-          }
-
-          // Filtro por Bairro
-          if (
-            filtroNomeBairro &&
-            (!nomeBairro ||
-              !nomeBairro
-                .toLowerCase()
-                .includes(filtroNomeBairro.toLowerCase()))
-          ) {
-            return false;
-          }
-
-          // Filtro por Quadra
-          if (filtroQuadra) {
-            const quadraStr = quadra ? String(quadra) : '';
-            if (quadraStr !== filtroQuadra) {
-              return false;
-            }
-          }
-
-          // Filtro por Lote
-          if (filtroLote) {
-            const loteStr = lote ? String(lote) : '';
-            if (loteStr !== filtroLote) {
-              return false;
-            }
-          }
-
-          // Filtro por Apartamento
-          if (filtroApto) {
-            const aptoStr = apto ? String(apto) : '';
-            if (aptoStr !== filtroApto) {
-              return false;
-            }
-          }
-        } else {
-          // Se não tem dados do imóvel carregados mas há filtros de imóvel ativos, excluir
-          if (
-            filtroNomeLogra ||
-            filtroNomeBairro ||
-            filtroQuadra ||
-            filtroLote ||
-            filtroApto
-          ) {
-            return false;
-          }
-        }
-      } else {
-        // Se não tem CCI mas há filtros de imóvel, excluir
-        if (
-          filtroNomeLogra ||
-          filtroNomeBairro ||
-          filtroQuadra ||
-          filtroLote ||
-          filtroApto
-        ) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  };
+    if (debt.cci > 0) {
+      const di2 = dadosImoveis.get(debt.cci);
+      if (di2) {
+        const nl = di2.endereco?.nomeLogra || di2.nomeLogra || di2.dsLograImovel || di2.nomeLogradouro || di2.logradouro;
+        const nb = di2.endereco?.nomeBairro || di2.nomeBairro || di2.dsBairroImovel || di2.bairro;
+        const q  = di2.endereco?.quadra || di2.quadra || di2.quadraImovel;
+        const l  = di2.endereco?.lote   || di2.lote   || di2.loteImovel;
+        const a  = di2.endereco?.apto   || di2.apto   || di2.apartamentoImovel || di2.apartamento;
+        if (filtroNomeLogra  && (!nl || !nl.toLowerCase().includes(filtroNomeLogra.toLowerCase())))  return false;
+        if (filtroNomeBairro && (!nb || !nb.toLowerCase().includes(filtroNomeBairro.toLowerCase()))) return false;
+        if (filtroQuadra && String(q || '') !== filtroQuadra) return false;
+        if (filtroLote   && String(l || '') !== filtroLote)   return false;
+        if (filtroApto   && String(a || '') !== filtroApto)   return false;
+      } else if (filtroNomeLogra || filtroNomeBairro || filtroQuadra || filtroLote || filtroApto) return false;
+    } else if (filtroNomeLogra || filtroNomeBairro || filtroQuadra || filtroLote || filtroApto) return false;
+    return true;
+  });
 
   const debtsFiltrados = filtrarDebitos();
 
-  // Função para agrupar débitos por CCI ou por Receita
+  /* ── grouping ──────────────────────────────────────────────────────────── */
   interface DebtGroup {
-    type: 'cci' | 'receita';
-    key: number | string;
-    label: string;
-    debts: Debt[];
-    imovelInfo?: DadosImovel;
+    type: 'cci'|'receita'; key: number|string;
+    label: string; debts: Debt[]; imovelInfo?: DadosImovel;
   }
 
   const agruparDebitos = useMemo((): DebtGroup[] => {
-    const gruposPorCCI = new Map<number, Debt[]>();
-    const gruposPorReceita = new Map<string, Debt[]>();
-
-    debtsFiltrados.forEach(debt => {
-      const cci = debt.cci || 0;
-
-      if (cci > 0) {
-        // Agrupar por CCI
-        if (!gruposPorCCI.has(cci)) {
-          gruposPorCCI.set(cci, []);
-        }
-        gruposPorCCI.get(cci)!.push(debt);
-      } else {
-        // Agrupar por receita quando não há CCI
-        const receita = debt.nomeReceita || 'Sem Receita';
-        if (!gruposPorReceita.has(receita)) {
-          gruposPorReceita.set(receita, []);
-        }
-        gruposPorReceita.get(receita)!.push(debt);
-      }
+    const byCCI = new Map<number, Debt[]>();
+    const byRec = new Map<string, Debt[]>();
+    debtsFiltrados.forEach(d => {
+      const cci = d.cci || 0;
+      if (cci > 0) { if (!byCCI.has(cci)) byCCI.set(cci, []); byCCI.get(cci)!.push(d); }
+      else { const r = d.nomeReceita || 'Sem Receita'; if (!byRec.has(r)) byRec.set(r, []); byRec.get(r)!.push(d); }
     });
-
     const grupos: DebtGroup[] = [];
-
-    // Adicionar grupos por CCI
-    Array.from(gruposPorCCI.entries())
-      .sort((a, b) => b[0] - a[0]) // Ordenar por CCI decrescente
-      .forEach(([cci, debts]) => {
-        // Ordenar débitos por ano crescente
-        debts.sort((a, b) => {
-          const anoA = a.anoRef || 0;
-          const anoB = b.anoRef || 0;
-          return anoA - anoB; // Ordenação crescente
-        });
-
-        const imovelInfo = dadosImoveis.get(cci);
-        const nomeLogra =
-          imovelInfo?.nomeLogra ||
-          imovelInfo?.dsLograImovel ||
-          imovelInfo?.nomeLogradouro ||
-          imovelInfo?.logradouro ||
-          '';
-        const nomeBairro =
-          imovelInfo?.nomeBairro ||
-          imovelInfo?.dsBairroImovel ||
-          imovelInfo?.bairro ||
-          '';
-        const quadra = imovelInfo?.quadra || imovelInfo?.quadraImovel || '';
-        const lote = imovelInfo?.lote || imovelInfo?.loteImovel || '';
-        const apto =
-          imovelInfo?.apto ||
-          imovelInfo?.apartamentoImovel ||
-          imovelInfo?.apartamento ||
-          '';
-
-        const partes: string[] = [];
-        if (nomeLogra) partes.push(nomeLogra);
-        if (quadra) partes.push(`Quadra ${quadra}`);
-        if (lote) partes.push(`Lote ${lote}`);
-        if (apto) partes.push(`Apt ${apto}`);
-        if (nomeBairro) partes.push(nomeBairro);
-
-        const label =
-          partes.length > 0
-            ? `CCI ${cci} - ${partes.join(', ')}`
-            : `CCI ${cci}`;
-
-        grupos.push({
-          type: 'cci',
-          key: cci,
-          label,
-          debts,
-          imovelInfo,
-        });
-      });
-
-    // Adicionar grupos por receita
-    Array.from(gruposPorReceita.entries())
-      .sort((a, b) => a[0].localeCompare(b[0])) // Ordenar alfabeticamente
-      .forEach(([receita, debts]) => {
-        // Ordenar débitos por ano crescente
-        debts.sort((a, b) => {
-          const anoA = a.anoRef || 0;
-          const anoB = b.anoRef || 0;
-          return anoA - anoB; // Ordenação crescente
-        });
-
-        grupos.push({
-          type: 'receita',
-          key: receita,
-          label: receita,
-          debts,
-        });
-      });
-
+    Array.from(byCCI.entries()).sort((a, b) => b[0] - a[0]).forEach(([cci, ds]) => {
+      ds.sort((a, b) => (a.anoRef||0) - (b.anoRef||0));
+      const info = dadosImoveis.get(cci);
+      const nl = info?.nomeLogra || info?.dsLograImovel || info?.nomeLogradouro || info?.logradouro || '';
+      const nb = info?.nomeBairro || info?.dsBairroImovel || info?.bairro || '';
+      const q  = info?.quadra || info?.quadraImovel || '';
+      const l  = info?.lote   || info?.loteImovel   || '';
+      const a  = info?.apto   || info?.apartamentoImovel || info?.apartamento || '';
+      const parts = [nl, q && `Qd. ${q}`, l && `Lt. ${l}`, a && `Apt ${a}`, nb].filter(Boolean);
+      grupos.push({ type:'cci', key:cci, label: parts.length ? `CCI ${cci} — ${parts.join(', ')}` : `CCI ${cci}`, debts:ds, imovelInfo:info });
+    });
+    Array.from(byRec.entries()).sort((a, b) => a[0].localeCompare(b[0])).forEach(([r, ds]) => {
+      ds.sort((a, b) => (a.anoRef||0)-(b.anoRef||0));
+      grupos.push({ type:'receita', key:r, label:r, debts:ds });
+    });
     return grupos;
   }, [debtsFiltrados, dadosImoveis]);
 
-  // Resetar paginação quando os filtros mudarem
-  useEffect(() => {
-    setItemsPerPage(20);
-  }, [
-    filtroReceita,
-    filtroCCI,
-    filtroDataVencimentoInicio,
-    filtroDataVencimentoFim,
-    filtroNomeLogra,
-    filtroNomeBairro,
-    filtroQuadra,
-    filtroLote,
-    filtroApto,
-  ]);
-
-  // Paginação: calcular quantos grupos mostrar
-  let debtsCount = 0;
-  let gruposParaExibir: DebtGroup[] = [];
-  let temMaisItens = false;
-
-  for (const grupo of agruparDebitos) {
-    if (debtsCount + grupo.debts.length <= itemsPerPage) {
-      gruposParaExibir.push(grupo);
-      debtsCount += grupo.debts.length;
+  /* ── pagination ─────────────────────────────────────────────────────────── */
+  let debtsCount = 0, temMaisItens = false;
+  const gruposParaExibir: DebtGroup[] = [];
+  for (const g of agruparDebitos) {
+    if (debtsCount + g.debts.length <= itemsPerPage) {
+      gruposParaExibir.push(g); debtsCount += g.debts.length;
     } else {
-      // Adicionar parcialmente se ainda há espaço
-      const restante = itemsPerPage - debtsCount;
-      if (restante > 0) {
-        gruposParaExibir.push({
-          ...grupo,
-          debts: grupo.debts.slice(0, restante),
-        });
-        debtsCount += restante;
-      }
-      temMaisItens = true;
-      break;
+      const r = itemsPerPage - debtsCount;
+      if (r > 0) { gruposParaExibir.push({ ...g, debts: g.debts.slice(0, r) }); debtsCount += r; }
+      temMaisItens = true; break;
     }
   }
-
-  if (debtsCount < debtsFiltrados.length) {
-    temMaisItens = true;
-  }
-
+  if (debtsCount < debtsFiltrados.length) temMaisItens = true;
   const totalItens = debtsFiltrados.length;
 
-  const handleVerMais = () => {
-    // Aumentar em 20 itens a cada clique
-    setItemsPerPage(prev => prev + 20);
-  };
-
+  /* ── total ──────────────────────────────────────────────────────────────── */
   const calculateTotalDebt = () => {
-    let total = 0;
-    debtsFiltrados.forEach(debt => {
-      debt.duamParcelas?.forEach(parcela => {
-        const flagPagamentoNum =
-          typeof debt.flagPagamento === 'string'
-            ? parseInt(debt.flagPagamento, 10)
-            : debt.flagPagamento;
-        const parcelaNum =
-          typeof parcela.parcela === 'string'
-            ? parseInt(parcela.parcela, 10)
-            : parcela.parcela;
-        const isParcelaZero = parcelaNum === 0;
-
-        // Se flagPagamento = 0, considerar apenas parcela 0 e usar apenas valorDivida
-        if (flagPagamentoNum === 0) {
-          if (isParcelaZero) {
-            total += parcela.valorDivida || 0;
-          }
-        } else {
-          // Para outros casos, não incluir parcela 0 se flagPagamento for igual a 1
-          const isPago = flagPagamentoNum === 1;
-          if (!(isPago && isParcelaZero)) {
-            total += parcela.valorDivida || parcela.valor || 0;
-          }
-        }
+    let t = 0;
+    debtsFiltrados.forEach(d => {
+      d.duamParcelas?.forEach(p => {
+        const fp = typeof d.flagPagamento === 'string' ? parseInt(d.flagPagamento, 10) : d.flagPagamento;
+        const pn = typeof p.parcela === 'string' ? parseInt(p.parcela, 10) : p.parcela;
+        if (fp === 0) { if (pn === 0) t += p.valorDivida || 0; }
+        else { if (!(fp===1 && pn===0)) t += p.valorDivida || p.valor || 0; }
       });
     });
-    return total;
+    return t;
   };
 
-  // Obter lista única de receitas para o filtro
-  const receitasUnicas = Array.from(
-    new Set(debts.map(debt => debt.nomeReceita).filter(Boolean))
-  ).sort();
+  /* ── filter option lists ────────────────────────────────────────────────── */
+  const receitasUnicas = Array.from(new Set(debts.map(d => d.nomeReceita).filter(Boolean))).sort() as string[];
+  const ccisUnicos = Array.from(new Set(debts.map(d => d.cci).filter(c => c != null && c > 0) as number[])).sort((a,b)=>a-b);
+  const nomesLogra  = Array.from(new Set(Array.from(dadosImoveis.values()).map(i => i.nomeLogra||i.dsLograImovel||i.nomeLogradouro||i.logradouro).filter(Boolean) as string[])).sort();
+  const nomesBairro = Array.from(new Set(Array.from(dadosImoveis.values()).map(i => i.nomeBairro||i.dsBairroImovel||i.bairro).filter(Boolean) as string[])).sort();
+  const quadras = Array.from(new Set(Array.from(dadosImoveis.values()).map(i=>(i.quadra||i.quadraImovel)?String(i.quadra||i.quadraImovel):null).filter(Boolean) as string[])).sort();
+  const lotes   = Array.from(new Set(Array.from(dadosImoveis.values()).map(i=>(i.lote||i.loteImovel)?String(i.lote||i.loteImovel):null).filter(Boolean) as string[])).sort();
+  const aptos   = Array.from(new Set(Array.from(dadosImoveis.values()).map(i=>(i.apto||i.apartamentoImovel||i.apartamento)?String(i.apto||i.apartamentoImovel||i.apartamento):null).filter(Boolean) as string[])).sort();
 
-  // Obter lista única de CCIs para o filtro
-  const ccisUnicos = Array.from(
-    new Set(
-      debts
-        .map(debt => debt.cci)
-        .filter(cci => cci !== undefined && cci !== null && cci > 0) as number[]
-    )
-  ).sort((a, b) => Number(a) - Number(b));
-
-  // Obter listas únicas para filtros de imóvel
-  logger.debug('Gerando filtros. Total de imóveis:', dadosImoveis.size);
-  logger.debug('Dados dos imóveis:', Array.from(dadosImoveis.entries()));
-
-  const nomesLogra = Array.from(
-    new Set(
-      Array.from(dadosImoveis.values())
-        .map((imovel: DadosImovel) => {
-          const valor =
-            imovel.nomeLogra ||
-            imovel.dsLograImovel ||
-            imovel.nomeLogradouro ||
-            imovel.logradouro;
-          return valor;
-        })
-        .filter((nome): nome is string => Boolean(nome))
-    )
-  ).sort();
-
-  const nomesBairro = Array.from(
-    new Set(
-      Array.from(dadosImoveis.values())
-        .map((imovel: DadosImovel) => {
-          const valor =
-            imovel.nomeBairro || imovel.dsBairroImovel || imovel.bairro;
-          return valor;
-        })
-        .filter((nome): nome is string => Boolean(nome))
-    )
-  ).sort();
-
-  const quadras = Array.from(
-    new Set(
-      Array.from(dadosImoveis.values())
-        .map((imovel: DadosImovel) => {
-          const valor = imovel.quadra || imovel.quadraImovel;
-          return valor ? String(valor) : null;
-        })
-        .filter((quadra): quadra is string => Boolean(quadra))
-    )
-  ).sort();
-
-  const lotes = Array.from(
-    new Set(
-      Array.from(dadosImoveis.values())
-        .map((imovel: DadosImovel) => {
-          const valor = imovel.lote || imovel.loteImovel;
-          return valor ? String(valor) : null;
-        })
-        .filter((lote): lote is string => Boolean(lote))
-    )
-  ).sort();
-
-  const aptos = Array.from(
-    new Set(
-      Array.from(dadosImoveis.values())
-        .map((imovel: DadosImovel) => {
-          const valor =
-            imovel.apto || imovel.apartamentoImovel || imovel.apartamento;
-          return valor ? String(valor) : null;
-        })
-        .filter((apto): apto is string => Boolean(apto))
-    )
-  ).sort();
-
-  logger.debug('Filtros gerados:', {
-    nomesLogra: nomesLogra.length,
-    nomesBairro: nomesBairro.length,
-    quadras: quadras.length,
-    lotes: lotes.length,
-    aptos: aptos.length,
-  });
-
+  /* ── CND ────────────────────────────────────────────────────────────────── */
   const gerarCND = () => {
-    if (!taxpayer?.cpfCnpj) {
-      toast.error(
-        'CPF/CNPJ não encontrado. Por favor, faça uma nova consulta.'
-      );
-      return;
-    }
-
-    // Remover formatação do CPF/CNPJ (apenas números)
-    const cpfCnpjLimpo = taxpayer.cpfCnpj.replace(/\D/g, '');
-
-    // URL do SIG para gerar CND
-    // SEGURANÇA: Não salvar CPF/CNPJ em sessionStorage
-    // Tentar passar via URL query parameter (se a página externa suportar)
-    // Usa a URL fornecida via prop ou o padrão (debito-contribuinte)
-    const defaultUrl =
-      'https://araguaina.prodataweb.inf.br/sig/app.html#/servicosonline/debito-contribuinte';
-    const sigUrl = cndUrl || defaultUrl;
-
-    // Mostrar modal com instruções IMEDIATAMENTE ao clicar
+    if (!taxpayer?.cpfCnpj) { toast.error('CPF/CNPJ não encontrado.'); return; }
+    const limpo = taxpayer.cpfCnpj.replace(/\D/g, '');
+    const url   = cndUrl || 'https://araguaina.prodataweb.inf.br/sig/app.html#/servicosonline/debito-contribuinte';
     setShowCNDModal(true);
-
-    // Abrir link em nova aba APÓS 3 segundos
     setTimeout(() => {
-      const newWindow = window.open(sigUrl, '_blank');
-
-      if (newWindow) {
-        // Tentar automatizar após a página carregar (pode não funcionar devido a CORS)
-        setTimeout(() => {
-          try {
-            // Tentar injetar script via postMessage (requer que a página externa esteja preparada)
-            newWindow.postMessage(
-              {
-                type: 'FILL_CPF_CNPJ',
-                cpfCnpj: cpfCnpjLimpo,
-              },
-              '*'
-            );
-          } catch (e) {
-            logger.debug('Automação parcial: A página será aberta e você precisará seguir as instruções.');
-          }
-        }, 2000);
-      } else {
-        toast.error(
-          'Não foi possível abrir a página. Verifique se os pop-ups estão bloqueados.'
-        );
-      }
+      const w = window.open(url, '_blank');
+      if (w) { setTimeout(()=>{ try { w.postMessage({ type:'FILL_CPF_CNPJ', cpfCnpj:limpo }, '*'); } catch(_){} }, 2000); }
+      else toast.error('Popup bloqueado.');
     }, 4000);
   };
 
+  /* ── Excel ──────────────────────────────────────────────────────────────── */
   const handleExportToExcel = () => {
     try {
       setExportingExcel(true);
-      // Usar os dados filtrados, assim como no PDF
-      const debtsFiltrados = filtrarDebitos();
-      exportDebtsToExcel(debtsFiltrados, taxpayer, dadosImoveis);
+      exportDebtsToExcel(filtrarDebitos(), taxpayer, dadosImoveis);
       toast.success('Arquivo Excel gerado com sucesso!');
     } catch (error: any) {
       logger.errorSafe(error, 'exportToExcel');
-      toast.error(
-        `Erro ao exportar para Excel: ${error.message || 'Erro desconhecido'}`
-      );
-    } finally {
-      setExportingExcel(false);
-    }
+      toast.error(`Erro ao exportar: ${error.message || 'Erro desconhecido'}`);
+    } finally { setExportingExcel(false); }
   };
 
+  /* ── PDF extract (full logic preserved) ────────────────────────────────── */
   const gerarExtratoPDF = async () => {
     setGeneratingExtract(true);
-
     try {
       const doc = new jsPDF();
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      const marginLeft = 10;
-      const marginRight = 10;
-      const contentWidth = pageWidth - marginLeft - marginRight;
-      let yPos = 10;
-      let currentPage = 1;
-
-      // Definir larguras das colunas (10 colunas) - seguindo padrão iptu9
-      const colWidths = [
-        contentWidth * 0.08, // DUAM
-        contentWidth * 0.2, // Receita
-        contentWidth * 0.1, // Referência
-        contentWidth * 0.08, // Parcela
-        contentWidth * 0.1, // Vencimento
-        contentWidth * 0.12, // Saldo
-        contentWidth * 0.08, // Juros
-        contentWidth * 0.08, // Multa
-        contentWidth * 0.08, // Atualização
-        contentWidth * 0.08, // Valor da dívida
-      ];
-      const rowHeight = 6; // Seguindo padrão iptu9
-
-      // Carregar logo uma vez no início
-      let logoBase64: string | null = null;
+      const pw = doc.internal.pageSize.getWidth(), ph = doc.internal.pageSize.getHeight();
+      const ml = 10, mr = 10, cw = pw - ml - mr;
+      let yPos = 10, currentPage = 1;
+      const colWidths = [cw*.08,cw*.2,cw*.1,cw*.08,cw*.1,cw*.12,cw*.08,cw*.08,cw*.08,cw*.08];
+      const rh = 6;
+      let logo64: string|null = null;
       try {
-        const logoUrl = '/logo-araguaina.png';
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        logoBase64 = await new Promise<string | null>(resolve => {
-          img.onload = () => {
-            try {
-              const canvas = document.createElement('canvas');
-              canvas.width = img.width;
-              canvas.height = img.height;
-              const ctx = canvas.getContext('2d');
-              if (ctx) {
-                ctx.drawImage(img, 0, 0);
-                resolve(canvas.toDataURL('image/png'));
-              } else {
-                resolve(null);
-              }
-            } catch (e) {
-              logger.errorSafe(e, 'convertLogoToBase64');
-              resolve(null);
-            }
-          };
-          img.onerror = () => {
-            logger.warn('Erro ao carregar imagem do logo');
-            resolve(null);
-          };
-          img.src = logoUrl;
+        const img = new Image(); img.crossOrigin = 'anonymous';
+        logo64 = await new Promise<string|null>(res=>{
+          img.onload = ()=>{ try { const c=document.createElement('canvas'); c.width=img.width; c.height=img.height; const ctx=c.getContext('2d'); if(ctx){ctx.drawImage(img,0,0); res(c.toDataURL('image/png'));} else res(null); } catch{res(null);} };
+          img.onerror=()=>res(null); img.src='/logo-araguaina.png';
         });
-      } catch (e) {
-        logger.errorSafe(e, 'loadLogoAsBase64');
-        logoBase64 = null;
-      }
-
-      // Função para adicionar cabeçalho (seguindo padrão iptu9)
-      const addHeader = () => {
-        yPos = 10;
-        const textX = pageWidth - marginRight;
-
-        // Adicionar logo se disponível
-        if (logoBase64) {
-          try {
-            doc.addImage(logoBase64, 'PNG', marginLeft, yPos, 45, 30);
-          } catch (e) {
-            logger.errorSafe(e, 'addLogoToPDF');
-          }
-        }
-
-        doc.setFontSize(10);
-        doc.setFont('helvetica', 'bold');
-        doc.text('PREFEITURA MUNICIPAL DE ARAGUAÍNA', textX, yPos + 6, {
-          align: 'right',
-        });
-
-        doc.setFontSize(9);
-        doc.setFont('helvetica', 'normal');
-        doc.text('SECRETARIA MUNICIPAL DA FAZENDA', textX, yPos + 12, {
-          align: 'right',
-        });
-
-        doc.setFontSize(10);
-        doc.setFont('helvetica', 'bold');
-        doc.text('EXTRATO DO CONTRIBUINTE', textX, yPos + 20, {
-          align: 'right',
-        });
-
-        yPos = 45;
-      };
-
-      // Função para adicionar rodapé (seguindo padrão iptu9)
-      const addFooter = () => {
-        const totalPages = doc.internal.pages.length - 1;
-        doc.setFontSize(8);
-        doc.setFont('helvetica', 'normal');
-        doc.text(
-          `Página ${currentPage} de ${totalPages || 1}`,
-          pageWidth / 2,
-          pageHeight - 10,
-          { align: 'center' }
-        );
-        doc.text(
-          'Município de Araguaína - Sistema de Consulta de Débitos',
-          pageWidth / 2,
-          pageHeight - 5,
-          { align: 'center' }
-        );
-      };
-
-      // Função para verificar nova página (seguindo padrão iptu9)
-      const checkNewPage = (neededSpace: number = 30) => {
-        if (yPos + neededSpace > pageHeight - 20) {
-          addFooter();
-          doc.addPage();
-          currentPage++;
-          addHeader();
-        }
-      };
-
-      // Formatação de data/hora (seguindo padrão iptu9)
-      const formatDateTime = (): string => {
-        const now = new Date();
-        return now.toLocaleString('pt-BR', {
-          day: '2-digit',
-          month: '2-digit',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        });
-      };
-
+      } catch{logo64=null;}
+      const addHeader=()=>{ yPos=10; const tx=pw-mr; if(logo64){try{doc.addImage(logo64,'PNG',ml,yPos,45,30);}catch{}} doc.setFontSize(10);doc.setFont('helvetica','bold');doc.text('PREFEITURA MUNICIPAL DE ARAGUAÍNA',tx,yPos+6,{align:'right'});doc.setFontSize(9);doc.setFont('helvetica','normal');doc.text('SECRETARIA MUNICIPAL DA FAZENDA',tx,yPos+12,{align:'right'});doc.setFontSize(10);doc.setFont('helvetica','bold');doc.text('EXTRATO DO CONTRIBUINTE',tx,yPos+20,{align:'right'});yPos=45;};
+      const addFooter=()=>{ const total=doc.internal.pages.length-1; doc.setFontSize(8);doc.setFont('helvetica','normal');doc.text(`Página ${currentPage} de ${total||1}`,pw/2,ph-10,{align:'center'});doc.text('Município de Araguaína - Sistema de Consulta de Débitos',pw/2,ph-5,{align:'center'});};
+      const checkNewPage=(n=30)=>{ if(yPos+n>ph-20){addFooter();doc.addPage();currentPage++;addHeader();}};
+      const fmtDT=()=>new Date().toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
       addHeader();
-
-      doc.setFontSize(8);
-      doc.text(`Data de Emissão: ${formatDateTime()}`, marginLeft, yPos);
-      yPos += 10;
-
-      // Dados do Contribuinte (seguindo padrão iptu9)
-      if (taxpayer) {
-        checkNewPage(20);
-
-        doc.setFillColor(240, 240, 240);
-        doc.rect(marginLeft, yPos - 4, contentWidth, 6, 'F');
-        doc.setFontSize(9);
-        doc.setFont('helvetica', 'bold');
-        doc.text('DADOS DO CONTRIBUINTE', marginLeft + 2, yPos);
-        yPos += 8;
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.text(`Nome / Razão Social:`, marginLeft, yPos);
-        doc.text(taxpayer.nome || '-', marginLeft + 45, yPos);
-        yPos += 5;
-
-        doc.text(`Documento (CPF/CNPJ):`, marginLeft, yPos);
-        doc.text(formatCpfCnpj(taxpayer.cpfCnpj || '-'), marginLeft + 45, yPos);
-        yPos += 5;
-
-        if (taxpayer.endereco) {
-          doc.text(`Endereço:`, marginLeft, yPos);
-          doc.text(
-            formatAddress(taxpayer).substring(0, 80),
-            marginLeft + 45,
-            yPos
-          );
-          yPos += 5;
-        }
-        yPos += 8;
-      }
-
-      // Separar débitos por CCI
-      const debitosPorImovel = new Map<number, Debt[]>();
-      const debitosNaoVinculados: Debt[] = [];
-
-      debtsFiltrados.forEach(debt => {
-        const cci = debt.cci || 0;
-        if (cci > 0) {
-          if (!debitosPorImovel.has(cci)) {
-            debitosPorImovel.set(cci, []);
-          }
-          debitosPorImovel.get(cci)!.push(debt);
-        } else {
-          debitosNaoVinculados.push(debt);
-        }
-      });
-
-      // Ordenar débitos dentro de cada imóvel por DUAM em ordem decrescente
-      debitosPorImovel.forEach((debitos, cci) => {
-        debitos.sort((a, b) => b.duam - a.duam);
-      });
-
-      // Ordenar débitos não vinculados por DUAM em ordem decrescente
-      debitosNaoVinculados.sort((a, b) => b.duam - a.duam);
-
-      // Ordenar imóveis por CCI em ordem decrescente
-      const ccisOrdenados = Array.from(debitosPorImovel.keys()).sort(
-        (a, b) => b - a
-      );
-
-      // Variáveis para calcular totais gerais
-      let totalSaldoGeral = 0;
-      let totalJurosGeral = 0;
-      let totalMultaGeral = 0;
-      let totalAtualizacaoGeral = 0;
-      let totalValorDividaGeral = 0;
-
-      // Variáveis para calcular totais dos débitos não vinculados
-      let totalSaldoNaoVinculado = 0;
-      let totalJurosNaoVinculado = 0;
-      let totalMultaNaoVinculado = 0;
-      let totalAtualizacaoNaoVinculado = 0;
-      let totalValorDividaNaoVinculado = 0;
-
-      // Função para desenhar cabeçalho da tabela (seguindo padrão iptu9)
-      const drawTableHeader = () => {
-        doc.setFillColor(230, 230, 230);
-        doc.rect(marginLeft, yPos - 3.5, contentWidth, 5, 'F');
-
-        doc.setFontSize(6);
-        doc.setFont('helvetica', 'bold');
-        let xPos = marginLeft + 1;
-        const headers = [
-          'DUAM',
-          'Receita',
-          'Referência',
-          'Parcela',
-          'Vencimento',
-          'Saldo',
-          'Juros',
-          'Multa',
-          'Atualiz.',
-          'Valor Dívida',
-        ];
-
-        headers.forEach((header, index) => {
-          const colWidth =
-            index === headers.length - 1
-              ? Math.min(colWidths[index], contentWidth - (xPos - marginLeft))
-              : colWidths[index];
-          doc.text(header, xPos + colWidth / 2, yPos, {
-            align: 'center',
-            maxWidth: colWidth - 2,
-          });
-          xPos += colWidth;
-        });
-        yPos += 5;
-      };
-
-      // Função para desenhar linha de parcela (seguindo padrão iptu9) - definida no escopo principal
-      const drawParcelaRow = (debt: Debt, parcela: DuamParcela) => {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6);
-        let xPos = marginLeft + 1;
-
-        // DUAM
-        const duamText = String(debt.duam || '-').substring(0, 10);
-        doc.text(duamText, xPos + colWidths[0] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[0] - 2,
-        });
-        xPos += colWidths[0];
-
-        // Receita
-        const receitaText = (
-          debt.nomeReceita ||
-          debt.receita ||
-          'IPTU'
-        ).substring(0, 25);
-        doc.text(receitaText, xPos + colWidths[1] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[1] - 2,
-        });
-        xPos += colWidths[1];
-
-        // Referência
-        const refText = debt.mesRef
-          ? `${String(debt.mesRef).padStart(2, '0')}/${debt.anoRef || debt.ano}`
-          : String(debt.anoRef || debt.ano || '-');
-        doc.text(refText, xPos + colWidths[2] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[2] - 2,
-        });
-        xPos += colWidths[2];
-
-        // Parcela
-        doc.text(String(parcela.parcela), xPos + colWidths[3] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[3] - 2,
-        });
-        xPos += colWidths[3];
-
-        // Vencimento
-        const vencText = formatDate(parcela.dataVencAtu || parcela.dataVenc);
-        doc.text(vencText, xPos + colWidths[4] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[4] - 2,
-        });
-        xPos += colWidths[4];
-
-        // Saldo
-        const valorSaldo = parcela.valorConvertido || parcela.valor || 0;
-        doc.text(formatCurrency(valorSaldo), xPos + colWidths[5] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[5] - 2,
-        });
-        xPos += colWidths[5];
-
-        // Juros
-        const valorJuros = parcela.valorJuros || 0;
-        const jurosText = valorJuros > 0 ? formatCurrency(valorJuros) : '-';
-        doc.text(jurosText, xPos + colWidths[6] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[6] - 2,
-        });
-        xPos += colWidths[6];
-
-        // Multa
-        const valorMulta = parcela.valorMulta || 0;
-        const multaText = valorMulta > 0 ? formatCurrency(valorMulta) : '-';
-        doc.text(multaText, xPos + colWidths[7] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[7] - 2,
-        });
-        xPos += colWidths[7];
-
-        // Atualização
-        const valorAtualizacao = parcela.valorAtualizacao || 0;
-        const atualText =
-          valorAtualizacao > 0 ? formatCurrency(valorAtualizacao) : '-';
-        doc.text(atualText, xPos + colWidths[8] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[8] - 2,
-        });
-        xPos += colWidths[8];
-
-        // Valor da dívida
-        const valorDivida = parcela.valorDivida || parcela.valor || 0;
-        const lastColWidth = Math.min(
-          colWidths[9],
-          contentWidth - (xPos - marginLeft)
-        );
-        doc.text(formatCurrency(valorDivida), xPos + lastColWidth / 2, yPos, {
-          align: 'center',
-          maxWidth: lastColWidth - 2,
-        });
-
-        yPos += rowHeight;
-      };
-
-      // Função para desenhar linha de total (seguindo padrão iptu9) - definida no escopo principal
-      const drawTotalRow = (
-        label: string,
-        totalSaldo: number,
-        totalJuros: number,
-        totalMulta: number,
-        totalAtualizacao: number,
-        totalValorDivida: number,
-        fontSize: number = 6
-      ) => {
-        doc.setLineWidth(0.2);
-        doc.line(marginLeft, yPos, marginLeft + contentWidth, yPos);
-        yPos += 4;
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(fontSize);
-        let xPos = marginLeft + 1;
-
-        // DUAM - Label
-        doc.text(label, xPos + colWidths[0] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[0] - 2,
-        });
-        xPos += colWidths[0];
-
-        // Receita - vazio
-        doc.text('-', xPos + colWidths[1] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[1] - 2,
-        });
-        xPos += colWidths[1];
-
-        // Referência - vazio
-        doc.text('-', xPos + colWidths[2] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[2] - 2,
-        });
-        xPos += colWidths[2];
-
-        // Parcela - vazio
-        doc.text('-', xPos + colWidths[3] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[3] - 2,
-        });
-        xPos += colWidths[3];
-
-        // Vencimento - vazio
-        doc.text('-', xPos + colWidths[4] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[4] - 2,
-        });
-        xPos += colWidths[4];
-
-        // Saldo
-        doc.text(formatCurrency(totalSaldo), xPos + colWidths[5] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[5] - 2,
-        });
-        xPos += colWidths[5];
-
-        // Juros
-        const jurosText = totalJuros > 0 ? formatCurrency(totalJuros) : '-';
-        doc.text(jurosText, xPos + colWidths[6] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[6] - 2,
-        });
-        xPos += colWidths[6];
-
-        // Multa
-        const multaText = totalMulta > 0 ? formatCurrency(totalMulta) : '-';
-        doc.text(multaText, xPos + colWidths[7] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[7] - 2,
-        });
-        xPos += colWidths[7];
-
-        // Atualização
-        const atualText =
-          totalAtualizacao > 0 ? formatCurrency(totalAtualizacao) : '-';
-        doc.text(atualText, xPos + colWidths[8] / 2, yPos, {
-          align: 'center',
-          maxWidth: colWidths[8] - 2,
-        });
-        xPos += colWidths[8];
-
-        // Valor da dívida
-        const lastColWidth = Math.min(
-          colWidths[9],
-          contentWidth - (xPos - marginLeft)
-        );
-        doc.text(
-          formatCurrency(totalValorDivida),
-          xPos + lastColWidth / 2,
-          yPos,
-          { align: 'center', maxWidth: lastColWidth - 2 }
-        );
-
-        yPos += 6;
-      };
-
-      // ========== SEÇÃO 3: DÉBITOS DOS IMÓVEIS ==========
-
-      // Processar cada imóvel
-      ccisOrdenados.forEach(cci => {
-        const debitosImovel = debitosPorImovel.get(cci)!;
-        const dadosImovel = cci > 0 ? dadosImoveis.get(cci) : null;
-
+      doc.setFontSize(8);doc.text(`Data de Emissão: ${fmtDT()}`,ml,yPos);yPos+=10;
+      if(taxpayer){checkNewPage(20);doc.setFillColor(240,240,240);doc.rect(ml,yPos-4,cw,6,'F');doc.setFontSize(9);doc.setFont('helvetica','bold');doc.text('DADOS DO CONTRIBUINTE',ml+2,yPos);yPos+=8;doc.setFont('helvetica','normal');doc.setFontSize(8);doc.text('Nome / Razão Social:',ml,yPos);doc.text(taxpayer.nome||'-',ml+45,yPos);yPos+=5;doc.text('Documento (CPF/CNPJ):',ml,yPos);doc.text(formatCpfCnpj(taxpayer.cpfCnpj||'-'),ml+45,yPos);yPos+=5;if(taxpayer.endereco){doc.text('Endereço:',ml,yPos);doc.text(formatAddress(taxpayer).substring(0,80),ml+45,yPos);yPos+=5;}yPos+=8;}
+      const drawTableHeader=()=>{doc.setFillColor(230,230,230);doc.rect(ml,yPos-3.5,cw,5,'F');doc.setFontSize(6);doc.setFont('helvetica','bold');let x=ml+1;['DUAM','Receita','Referência','Parcela','Vencimento','Saldo','Juros','Multa','Atualiz.','Valor Dívida'].forEach((h,i)=>{const w2=i===9?Math.min(colWidths[i],cw-(x-ml)):colWidths[i];doc.text(h,x+w2/2,yPos,{align:'center',maxWidth:w2-2});x+=colWidths[i];});yPos+=5;};
+      const drawParcelaRow=(debt:Debt,parcela:DuamParcela)=>{doc.setFont('helvetica','normal');doc.setFontSize(6);let x=ml+1;[String(debt.duam||'-'),(debt.nomeReceita||debt.receita||'IPTU').substring(0,25),debt.mesRef?`${String(debt.mesRef).padStart(2,'0')}/${debt.anoRef||debt.ano}`:String(debt.anoRef||debt.ano||'-'),String(parcela.parcela),formatDate(parcela.dataVencAtu||parcela.dataVenc),formatCurrency(parcela.valorConvertido||parcela.valor||0),parcela.valorJuros>0?formatCurrency(parcela.valorJuros):'-',parcela.valorMulta>0?formatCurrency(parcela.valorMulta):'-',parcela.valorAtualizacao>0?formatCurrency(parcela.valorAtualizacao):'-',formatCurrency(parcela.valorDivida||parcela.valor||0)].forEach((cell,i)=>{const w2=i===9?Math.min(colWidths[i],cw-(x-ml)):colWidths[i];doc.text(cell,x+w2/2,yPos,{align:'center',maxWidth:w2-2});x+=colWidths[i];});yPos+=rh;};
+      const drawTotalRow=(label:string,s:number,j:number,m:number,at:number,v:number,fs=6)=>{doc.setLineWidth(0.2);doc.line(ml,yPos,ml+cw,yPos);yPos+=4;doc.setFont('helvetica','bold');doc.setFontSize(fs);let x=ml+1;[label,'-','-','-','-',formatCurrency(s),j>0?formatCurrency(j):'-',m>0?formatCurrency(m):'-',at>0?formatCurrency(at):'-',formatCurrency(v)].forEach((cell,i)=>{const w2=i===9?Math.min(colWidths[i],cw-(x-ml)):colWidths[i];doc.text(cell,x+w2/2,yPos,{align:'center',maxWidth:w2-2});x+=colWidths[i];});yPos+=6;};
+      const byImovel=new Map<number,Debt[]>(); const naoVinc:Debt[]=[];
+      debtsFiltrados.forEach(d=>{const c=d.cci||0;if(c>0){if(!byImovel.has(c))byImovel.set(c,[]);byImovel.get(c)!.push(d);}else naoVinc.push(d);});
+      byImovel.forEach(ds=>ds.sort((a,b)=>b.duam-a.duam)); naoVinc.sort((a,b)=>b.duam-a.duam);
+      const ccisOrd=Array.from(byImovel.keys()).sort((a,b)=>b-a);
+      let tS=0,tJ=0,tM=0,tA=0,tD=0,tSnv=0,tJnv=0,tMnv=0,tAnv=0,tVnv=0;
+      ccisOrd.forEach(cci=>{
+        const ds=byImovel.get(cci)!,inf=cci>0?dadosImoveis.get(cci):null;
         checkNewPage(50);
-
-        // Informações do Imóvel (se houver CCI > 0 e débitos pendentes)
-        if (dadosImovel && cci > 0) {
-          const nomeLogra =
-            dadosImovel.endereco?.nomeLogra || dadosImovel.nomeLogra;
-          const nomeBairro =
-            dadosImovel.endereco?.nomeBairro || dadosImovel.nomeBairro;
-          const quadra = dadosImovel.endereco?.quadra || dadosImovel.quadra;
-          const lote = dadosImovel.endereco?.lote || dadosImovel.lote;
-
-          // Verificar se há débitos pendentes antes de mostrar dados do imóvel
-          const temDebitosPendentes = debitosImovel.some(debt => {
-            if (!debt.duamParcelas || debt.duamParcelas.length === 0)
-              return false;
-            const flagPagamentoNum =
-              typeof debt.flagPagamento === 'string'
-                ? parseInt(debt.flagPagamento, 10)
-                : debt.flagPagamento;
-            return debt.duamParcelas.some(parcela => {
-              const parcelaNum =
-                typeof parcela.parcela === 'string'
-                  ? parseInt(parcela.parcela, 10)
-                  : parcela.parcela;
-              if (flagPagamentoNum === 1) return parcelaNum !== 0;
-              return true;
-            });
-          });
-
-          if (temDebitosPendentes) {
-            doc.setFillColor(220, 235, 250);
-            doc.rect(marginLeft, yPos - 4, contentWidth, 6, 'F');
-            doc.setFontSize(9);
-            doc.setFont('helvetica', 'bold');
-            doc.text(`DADOS DO IMÓVEL - CCI: ${cci}`, marginLeft + 2, yPos);
-            yPos += 8;
-
-            doc.setFont('helvetica', 'normal');
-            doc.setFontSize(8);
-
-            doc.text(`CCI:`, marginLeft, yPos);
-            doc.setFont('helvetica', 'bold');
-            doc.text(String(cci), marginLeft + 20, yPos);
-            yPos += 5;
-
-            doc.setFont('helvetica', 'normal');
-            if (nomeLogra) {
-              doc.text(`Logradouro:`, marginLeft, yPos);
-              doc.text(nomeLogra, marginLeft + 45, yPos);
-              yPos += 5;
-            }
-            if (nomeBairro) {
-              doc.text(`Bairro:`, marginLeft, yPos);
-              doc.text(nomeBairro, marginLeft + 45, yPos);
-              yPos += 5;
-            }
-            if (quadra || lote) {
-              doc.text(
-                `Quadra: ${quadra || '-'} | Lote: ${lote || '-'}`,
-                marginLeft,
-                yPos
-              );
-              yPos += 5;
-            }
-            yPos += 4;
-          }
-        }
-
-        // Coletar todas as parcelas filtradas primeiro para verificar se há dados
-        const todasParcelas: Array<{ debt: Debt; parcela: DuamParcela }> = [];
-        debitosImovel.forEach(debt => {
-          if (debt.duamParcelas && debt.duamParcelas.length > 0) {
-            debt.duamParcelas
-              .filter(parcela => {
-                // Não exibir parcela 0 se flagPagamento for igual a 1
-                const flagPagamentoNum =
-                  typeof debt.flagPagamento === 'string'
-                    ? parseInt(debt.flagPagamento, 10)
-                    : debt.flagPagamento;
-                const isPago = flagPagamentoNum === 1;
-                const parcelaNum =
-                  typeof parcela.parcela === 'string'
-                    ? parseInt(parcela.parcela, 10)
-                    : parcela.parcela;
-                const isParcelaZero = parcelaNum === 0;
-                return !(isPago && isParcelaZero);
-              })
-              .forEach(parcela => {
-                todasParcelas.push({ debt, parcela });
-              });
-          }
-        });
-
-        // Só gerar tabela se houver parcelas para exibir
-        if (todasParcelas.length === 0) {
-          // Se não houver parcelas, apenas mostrar mensagem
-          doc.setFontSize(9);
-          doc.setFont('helvetica', 'normal');
-          doc.setTextColor(0, 0, 0);
-          if (cci > 0) {
-            doc.text(`DÉBITOS DO IMÓVEL - CCI: ${cci}`, marginLeft, yPos);
-          } else {
-            doc.text('DÉBITOS (SEM IMÓVEL ASSOCIADO)', marginLeft, yPos);
-          }
-          yPos += 6;
-          doc.text('Nenhuma parcela encontrada.', marginLeft, yPos);
-          yPos += 10;
-        } else {
-          // ========== DÉBITOS DO IMÓVEL ==========
-          checkNewPage(20);
-
-          doc.setFillColor(240, 240, 240);
-          doc.rect(marginLeft, yPos - 4, contentWidth, 6, 'F');
-          doc.setFontSize(8);
-          doc.setFont('helvetica', 'bold');
-          doc.text(`DÉBITOS DO IMÓVEL - CCI: ${cci}`, marginLeft + 2, yPos);
-          yPos += 8;
-
-          checkNewPage(20);
-          drawTableHeader();
-
-          // Variáveis para totais do imóvel
-          let totalSaldoImovel = 0;
-          let totalJurosImovel = 0;
-          let totalMultaImovel = 0;
-          let totalAtualizacaoImovel = 0;
-          let totalValorDividaImovel = 0;
-
-          // Dados da tabela para este imóvel
-          todasParcelas.forEach(({ debt, parcela }) => {
-            checkNewPage(8);
-
-            // Verificar se flagPagamento = 0 (não pago)
-            const flagPagamentoNum =
-              typeof debt.flagPagamento === 'string'
-                ? parseInt(debt.flagPagamento, 10)
-                : debt.flagPagamento;
-            const parcelaNum =
-              typeof parcela.parcela === 'string'
-                ? parseInt(parcela.parcela, 10)
-                : parcela.parcela;
-
-            // Calcular valores conforme lógica de flagPagamento
-            if (flagPagamentoNum === 0) {
-              // Para flagPagamento = 0, somar apenas parcela 0 com valorDivida
-              if (parcelaNum === 0) {
-                const valorSaldo = parcela.valorConvertido || 0;
-                const valorJuros = parcela.valorJuros || 0;
-                const valorMulta = parcela.valorMulta || 0;
-                const valorAtualizacao = parcela.valorAtualizacao || 0;
-                const valorDivida = parcela.valorDivida || 0;
-
-                totalSaldoImovel += valorSaldo;
-                totalJurosImovel += valorJuros;
-                totalMultaImovel += valorMulta;
-                totalAtualizacaoImovel += valorAtualizacao;
-                totalValorDividaImovel += valorDivida;
-
-                totalSaldoGeral += valorSaldo;
-                totalJurosGeral += valorJuros;
-                totalMultaGeral += valorMulta;
-                totalAtualizacaoGeral += valorAtualizacao;
-                totalValorDividaGeral += valorDivida;
-              }
-            } else {
-              // Para outros casos, usar lógica normal
-              const valorSaldo = parcela.valorConvertido || parcela.valor || 0;
-              const valorJuros = parcela.valorJuros || 0;
-              const valorMulta = parcela.valorMulta || 0;
-              const valorAtualizacao = parcela.valorAtualizacao || 0;
-              const valorDivida = parcela.valorDivida || parcela.valor || 0;
-
-              totalSaldoImovel += valorSaldo;
-              totalJurosImovel += valorJuros;
-              totalMultaImovel += valorMulta;
-              totalAtualizacaoImovel += valorAtualizacao;
-              totalValorDividaImovel += valorDivida;
-
-              totalSaldoGeral += valorSaldo;
-              totalJurosGeral += valorJuros;
-              totalMultaGeral += valorMulta;
-              totalAtualizacaoGeral += valorAtualizacao;
-              totalValorDividaGeral += valorDivida;
-            }
-
-            drawParcelaRow(debt, parcela);
-          });
-
-          // Totais do imóvel (só se houver dados)
-          if (todasParcelas.length > 0) {
-            drawTotalRow(
-              'TOTAL IMÓVEL',
-              totalSaldoImovel,
-              totalJurosImovel,
-              totalMultaImovel,
-              totalAtualizacaoImovel,
-              totalValorDividaImovel
-            );
-            yPos += 4;
-          }
-        }
+        if(inf&&cci>0){const nl2=inf.endereco?.nomeLogra||inf.nomeLogra,nb2=inf.endereco?.nomeBairro||inf.nomeBairro,q2=inf.endereco?.quadra||inf.quadra,l2=inf.endereco?.lote||inf.lote;
+          const hasPend=ds.some(d=>d.duamParcelas?.some(p=>{const fp=typeof d.flagPagamento==='string'?parseInt(d.flagPagamento,10):d.flagPagamento,pn=typeof p.parcela==='string'?parseInt(p.parcela,10):p.parcela;return!(fp===1&&pn===0);}));
+          if(hasPend){doc.setFillColor(220,235,250);doc.rect(ml,yPos-4,cw,6,'F');doc.setFontSize(9);doc.setFont('helvetica','bold');doc.text(`DADOS DO IMÓVEL - CCI: ${cci}`,ml+2,yPos);yPos+=8;doc.setFont('helvetica','normal');doc.setFontSize(8);doc.text('CCI:',ml,yPos);doc.setFont('helvetica','bold');doc.text(String(cci),ml+20,yPos);yPos+=5;doc.setFont('helvetica','normal');if(nl2){doc.text('Logradouro:',ml,yPos);doc.text(nl2,ml+45,yPos);yPos+=5;}if(nb2){doc.text('Bairro:',ml,yPos);doc.text(nb2,ml+45,yPos);yPos+=5;}if(q2||l2){doc.text(`Quadra: ${q2||'-'} | Lote: ${l2||'-'}`,ml,yPos);yPos+=5;}yPos+=4;}}
+        const pf:Array<{debt:Debt;parcela:DuamParcela}>=[];
+        ds.forEach(d=>d.duamParcelas?.filter(p=>{const fp=typeof d.flagPagamento==='string'?parseInt(d.flagPagamento,10):d.flagPagamento,pn=typeof p.parcela==='string'?parseInt(p.parcela,10):p.parcela;return!(fp===1&&pn===0);}).forEach(p=>pf.push({debt:d,parcela:p})));
+        if(!pf.length){doc.setFontSize(9);doc.setFont('helvetica','normal');doc.text(cci>0?`DÉBITOS DO IMÓVEL - CCI: ${cci}`:'DÉBITOS (SEM IMÓVEL)',ml,yPos);yPos+=6;doc.text('Nenhuma parcela.',ml,yPos);yPos+=10;}
+        else{checkNewPage(20);doc.setFillColor(240,240,240);doc.rect(ml,yPos-4,cw,6,'F');doc.setFontSize(8);doc.setFont('helvetica','bold');doc.text(`DÉBITOS DO IMÓVEL - CCI: ${cci}`,ml+2,yPos);yPos+=8;checkNewPage(20);drawTableHeader();
+          let ts=0,tj=0,tm=0,ta=0,tv=0;
+          pf.forEach(({debt,parcela})=>{checkNewPage(8);const fp=typeof debt.flagPagamento==='string'?parseInt(debt.flagPagamento,10):debt.flagPagamento,pn=typeof parcela.parcela==='string'?parseInt(parcela.parcela,10):parcela.parcela;
+            if(fp===0){if(pn===0){const s2=parcela.valorConvertido||0,j2=parcela.valorJuros||0,m2=parcela.valorMulta||0,a2=parcela.valorAtualizacao||0,v2=parcela.valorDivida||0;ts+=s2;tj+=j2;tm+=m2;ta+=a2;tv+=v2;tS+=s2;tJ+=j2;tM+=m2;tA+=a2;tD+=v2;}}
+            else{const s2=parcela.valorConvertido||parcela.valor||0,j2=parcela.valorJuros||0,m2=parcela.valorMulta||0,a2=parcela.valorAtualizacao||0,v2=parcela.valorDivida||parcela.valor||0;ts+=s2;tj+=j2;tm+=m2;ta+=a2;tv+=v2;tS+=s2;tJ+=j2;tM+=m2;tA+=a2;tD+=v2;}
+            drawParcelaRow(debt,parcela);});
+          if(pf.length>0){drawTotalRow('TOTAL IMÓVEL',ts,tj,tm,ta,tv);yPos+=4;}}
       });
-      if (debitosNaoVinculados.length > 0) {
-        checkNewPage(50);
-
-        doc.setFillColor(255, 240, 220);
-        doc.rect(marginLeft, yPos - 4, contentWidth, 6, 'F');
-        doc.setFontSize(9);
-        doc.setFont('helvetica', 'bold');
-        doc.text('DÉBITOS NÃO VINCULADOS AO CCI', marginLeft + 2, yPos);
-        yPos += 8;
-
-        // Coletar todas as parcelas dos débitos não vinculados
-        const todasParcelasNaoVinculadas: Array<{
-          debt: Debt;
-          parcela: DuamParcela;
-        }> = [];
-        debitosNaoVinculados.forEach(debt => {
-          if (debt.duamParcelas && debt.duamParcelas.length > 0) {
-            debt.duamParcelas
-              .filter(parcela => {
-                const flagPagamentoNum =
-                  typeof debt.flagPagamento === 'string'
-                    ? parseInt(debt.flagPagamento, 10)
-                    : debt.flagPagamento;
-                const isPago = flagPagamentoNum === 1;
-                const parcelaNum =
-                  typeof parcela.parcela === 'string'
-                    ? parseInt(parcela.parcela, 10)
-                    : parcela.parcela;
-                const isParcelaZero = parcelaNum === 0;
-                return !(isPago && isParcelaZero);
-              })
-              .forEach(parcela => {
-                todasParcelasNaoVinculadas.push({ debt, parcela });
-              });
-          }
-        });
-
-        if (todasParcelasNaoVinculadas.length > 0) {
-          checkNewPage(20);
-          drawTableHeader();
-
-          // Dados da tabela para débitos não vinculados
-          todasParcelasNaoVinculadas.forEach(({ debt, parcela }) => {
-            checkNewPage(8);
-
-            // Verificar se flagPagamento = 0 (não pago)
-            const flagPagamentoNum =
-              typeof debt.flagPagamento === 'string'
-                ? parseInt(debt.flagPagamento, 10)
-                : debt.flagPagamento;
-            const parcelaNum =
-              typeof parcela.parcela === 'string'
-                ? parseInt(parcela.parcela, 10)
-                : parcela.parcela;
-
-            // Calcular valores conforme lógica de flagPagamento
-            if (flagPagamentoNum === 0) {
-              // Para flagPagamento = 0, somar apenas parcela 0 com valorDivida
-              if (parcelaNum === 0) {
-                const valorSaldo = parcela.valorConvertido || 0;
-                const valorJuros = parcela.valorJuros || 0;
-                const valorMulta = parcela.valorMulta || 0;
-                const valorAtualizacao = parcela.valorAtualizacao || 0;
-                const valorDivida = parcela.valorDivida || 0;
-
-                totalSaldoNaoVinculado += valorSaldo;
-                totalJurosNaoVinculado += valorJuros;
-                totalMultaNaoVinculado += valorMulta;
-                totalAtualizacaoNaoVinculado += valorAtualizacao;
-                totalValorDividaNaoVinculado += valorDivida;
-
-                totalSaldoGeral += valorSaldo;
-                totalJurosGeral += valorJuros;
-                totalMultaGeral += valorMulta;
-                totalAtualizacaoGeral += valorAtualizacao;
-                totalValorDividaGeral += valorDivida;
-              }
-            } else {
-              // Para outros casos, usar lógica normal
-              const valorSaldo = parcela.valorConvertido || parcela.valor || 0;
-              const valorJuros = parcela.valorJuros || 0;
-              const valorMulta = parcela.valorMulta || 0;
-              const valorAtualizacao = parcela.valorAtualizacao || 0;
-              const valorDivida = parcela.valorDivida || parcela.valor || 0;
-
-              totalSaldoNaoVinculado += valorSaldo;
-              totalJurosNaoVinculado += valorJuros;
-              totalMultaNaoVinculado += valorMulta;
-              totalAtualizacaoNaoVinculado += valorAtualizacao;
-              totalValorDividaNaoVinculado += valorDivida;
-
-              totalSaldoGeral += valorSaldo;
-              totalJurosGeral += valorJuros;
-              totalMultaGeral += valorMulta;
-              totalAtualizacaoGeral += valorAtualizacao;
-              totalValorDividaGeral += valorDivida;
-            }
-
-            drawParcelaRow(debt, parcela);
-          });
-
-          // ========== TOTALIZADO DOS DÉBITOS NÃO VINCULADOS ==========
-          if (todasParcelasNaoVinculadas.length > 0) {
-            drawTotalRow(
-              'TOTAL NÃO VINCULADO',
-              totalSaldoNaoVinculado,
-              totalJurosNaoVinculado,
-              totalMultaNaoVinculado,
-              totalAtualizacaoNaoVinculado,
-              totalValorDividaNaoVinculado
-            );
-            yPos += 4;
-          }
-        }
-      }
-
-      // ========== SEÇÃO 6: TOTALIZADO GERAL ==========
-      checkNewPage(15);
-
-      doc.setFillColor(200, 220, 255);
-      doc.rect(marginLeft, yPos - 4, contentWidth, 8, 'F');
-      doc.setFont('helvetica', 'bold');
-      drawTotalRow(
-        'TOTAL GERAL',
-        totalSaldoGeral,
-        totalJurosGeral,
-        totalMultaGeral,
-        totalAtualizacaoGeral,
-        totalValorDividaGeral,
-        5
-      );
-
-      // Adicionar rodapé em todas as páginas
-      const totalPages = doc.getNumberOfPages();
-      for (let i = 1; i <= totalPages; i++) {
-        doc.setPage(i);
-        addFooter();
-      }
-
-      // Salvar o PDF
-      const fileName = `Extrato_Debitos_CCP_${ccp}_${new Date().toISOString().split('T')[0]}.pdf`;
-      // Gerar blob URL e abrir em nova aba
-      const pdfBlob = doc.output('blob');
-      const pdfUrl = URL.createObjectURL(pdfBlob);
-
-      // Abrir PDF em nova aba
-      const newWindow = window.open(pdfUrl, '_blank');
-
-      if (newWindow) {
-        logger.debug('PDF aberto em nova aba:', fileName);
-        // Limpar a URL do blob após um tempo para liberar memória
-        setTimeout(() => {
-          URL.revokeObjectURL(pdfUrl);
-        }, 1000);
-      } else {
-        // Se o popup foi bloqueado, fazer download como fallback
-        logger.warn('Popup bloqueado, fazendo download do PDF');
-        doc.save(fileName);
-        URL.revokeObjectURL(pdfUrl);
-      }
-    } catch (error: any) {
-      logger.errorSafe(error, 'gerarExtratoPDF');
-      alert(
-        `Erro ao gerar extrato PDF: ${error.message || 'Erro desconhecido'}`
-      );
-    } finally {
-      setGeneratingExtract(false);
-    }
+      if(naoVinc.length>0){checkNewPage(50);doc.setFillColor(255,240,220);doc.rect(ml,yPos-4,cw,6,'F');doc.setFontSize(9);doc.setFont('helvetica','bold');doc.text('DÉBITOS NÃO VINCULADOS AO CCI',ml+2,yPos);yPos+=8;
+        const nvP:Array<{debt:Debt;parcela:DuamParcela}>=[];
+        naoVinc.forEach(d=>d.duamParcelas?.filter(p=>{const fp=typeof d.flagPagamento==='string'?parseInt(d.flagPagamento,10):d.flagPagamento,pn=typeof p.parcela==='string'?parseInt(p.parcela,10):p.parcela;return!(fp===1&&pn===0);}).forEach(p=>nvP.push({debt:d,parcela:p})));
+        if(nvP.length>0){checkNewPage(20);drawTableHeader();
+          nvP.forEach(({debt,parcela})=>{checkNewPage(8);const fp=typeof debt.flagPagamento==='string'?parseInt(debt.flagPagamento,10):debt.flagPagamento,pn=typeof parcela.parcela==='string'?parseInt(parcela.parcela,10):parcela.parcela;
+            if(fp===0){if(pn===0){const s2=parcela.valorConvertido||0,j2=parcela.valorJuros||0,m2=parcela.valorMulta||0,a2=parcela.valorAtualizacao||0,v2=parcela.valorDivida||0;tSnv+=s2;tJnv+=j2;tMnv+=m2;tAnv+=a2;tVnv+=v2;tS+=s2;tJ+=j2;tM+=m2;tA+=a2;tD+=v2;}}
+            else{const s2=parcela.valorConvertido||parcela.valor||0,j2=parcela.valorJuros||0,m2=parcela.valorMulta||0,a2=parcela.valorAtualizacao||0,v2=parcela.valorDivida||parcela.valor||0;tSnv+=s2;tJnv+=j2;tMnv+=m2;tAnv+=a2;tVnv+=v2;tS+=s2;tJ+=j2;tM+=m2;tA+=a2;tD+=v2;}
+            drawParcelaRow(debt,parcela);});
+          if(nvP.length>0){drawTotalRow('TOTAL NÃO VINCULADO',tSnv,tJnv,tMnv,tAnv,tVnv);yPos+=4;}}}
+      checkNewPage(15);doc.setFillColor(200,220,255);doc.rect(ml,yPos-4,cw,8,'F');doc.setFont('helvetica','bold');drawTotalRow('TOTAL GERAL',tS,tJ,tM,tA,tD,5);
+      const total=doc.getNumberOfPages();for(let i=1;i<=total;i++){doc.setPage(i);addFooter();}
+      const blob=doc.output('blob'),url2=URL.createObjectURL(blob),w=window.open(url2,'_blank');
+      if(w){setTimeout(()=>URL.revokeObjectURL(url2),1000);}else{doc.save(`Extrato_Debitos_CCP_${ccp}_${new Date().toISOString().split('T')[0]}.pdf`);URL.revokeObjectURL(url2);}
+    } catch(error:any){ logger.errorSafe(error,'gerarExtratoPDF'); alert(`Erro ao gerar extrato PDF: ${error.message||'Erro desconhecido'}`);
+    } finally { setGeneratingExtract(false); }
   };
 
+  /* ─── Empty state ─────────────────────────────────────────────────────── */
   if (debts.length === 0) {
     return (
-      <div className="bg-white p-8 rounded-lg shadow-md text-center">
-        <div className="mx-auto h-12 w-12 text-green-400 mb-3">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-            />
+      <div className="bg-white p-10 rounded-2xl shadow-sm border border-gray-100 text-center space-y-3">
+        <div className="mx-auto w-12 h-12 rounded-full bg-green-100 flex items-center justify-center">
+          <svg className="w-6 h-6 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
           </svg>
         </div>
-        <h3 className="text-lg font-medium text-gray-900">
-          Nenhum débito encontrado
-        </h3>
-        <p className="text-gray-500 mt-1">
-          Não foram localizadas pendências para o CCP consultado com os
-          critérios atuais.
-        </p>
+        <p className="font-semibold text-gray-800">Nenhum débito encontrado</p>
+        <p className="text-sm text-gray-500">Não foram localizadas pendências para o CCP consultado com os critérios atuais.</p>
       </div>
     );
   }
 
+  /* ─── Main render ─────────────────────────────────────────────────────── */
   return (
-    <div className="bg-white rounded-lg shadow-md overflow-hidden">
-      <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
-        <h3 className="text-lg font-bold text-gray-800">
-          Débitos Encontrados (DUAMs)
-        </h3>
-        <div className="flex items-center gap-3">
-          <span className="bg-red-100 text-red-800 text-xs font-semibold px-2.5 py-0.5 rounded">
-            {totalItens} DUAM(s) {temMaisItens && `(Mostrando ${debtsCount})`}
+    <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+
+      {/* ══ HEADER ═══════════════════════════════════════════════════════════ */}
+      <div className="px-5 sm:px-6 py-4 border-b border-gray-100 bg-gray-50/80">
+        {/* Title + badge */}
+        <div className="flex flex-wrap items-center gap-3 mb-4">
+          <h3 className="text-base font-bold text-gray-800">Débitos Encontrados</h3>
+          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-200">
+            {totalItens} DUAM{totalItens !== 1 && 's'}{temMaisItens ? ` · ${debtsCount} visíveis` : ''}
           </span>
-          <button
-            onClick={gerarCND}
-            disabled={!taxpayer?.cpfCnpj}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-            title="Gerar Certidão Negativa de Débitos (CND)"
-          >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-              />
+        </div>
+
+        {/* Actions — 2-column on mobile, row on desktop */}
+        <div className="grid grid-cols-1 xs:grid-cols-2 sm:flex sm:flex-wrap gap-2">
+          <Btn onClick={gerarCND} disabled={!taxpayer?.cpfCnpj} variant="primary" size="md">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
             </svg>
             Gerar CND
-          </button>
-          <button
-            onClick={handleExportToExcel}
-            disabled={exportingExcel || debts.length === 0}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-semibold rounded hover:bg-emerald-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-            title="Exportar débitos para Excel (.xlsx)"
-          >
-            {exportingExcel ? (
-              <>
-                <svg
-                  className="animate-spin h-4 w-4"
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  ></circle>
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  ></path>
-                </svg>
-                Exportando...
-              </>
-            ) : (
-              <>
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                  />
-                </svg>
-                Exportação para Excel (.xlsx)
-              </>
-            )}
-          </button>
-          <button
-            onClick={gerarExtratoPDF}
-            disabled={generatingExtract || debts.length === 0}
-            className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm font-semibold rounded hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-            title="Gerar extrato completo em PDF"
-          >
-            {generatingExtract ? (
-              <>
-                <svg
-                  className="animate-spin h-4 w-4"
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  ></circle>
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  ></path>
-                </svg>
-                Gerando...
-              </>
-            ) : (
-              <>
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                  />
-                </svg>
-                Gerar Extrato PDF
-              </>
-            )}
-          </button>
+          </Btn>
+          <Btn onClick={handleExportToExcel} loading={exportingExcel} loadingLabel="Exportando…"
+            disabled={!debts.length} variant="emerald" size="md">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            Exportar Excel
+          </Btn>
+          <Btn onClick={gerarExtratoPDF} loading={generatingExtract} loadingLabel="Gerando…"
+            disabled={!debts.length} variant="success" size="md">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            Extrato PDF
+          </Btn>
         </div>
       </div>
 
-      {/* Filtros */}
-      <div className="px-6 py-4 bg-gray-50 border-b border-gray-200">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              Filtrar por Receita
-            </label>
-            <select
-              value={filtroReceita}
-              onChange={e => setFiltroReceita(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="">Todas as receitas</option>
-              {receitasUnicas.map((receita, index) => (
-                <option key={index} value={receita}>
-                  {receita}
-                </option>
-              ))}
-            </select>
-          </div>
+      {/* ══ FILTERS ══════════════════════════════════════════════════════════ */}
+      <div className="border-b border-gray-100">
+        {/* Toggle bar */}
+        <button
+          onClick={() => setFiltersVisible(v => !v)}
+          className="w-full flex items-center justify-between px-5 sm:px-6 py-3 text-sm font-medium text-gray-600
+                     hover:bg-gray-50 transition-colors"
+        >
+          <span className="flex items-center gap-2">
+            <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z"/>
+            </svg>
+            Filtros
+            {activeFilterCount > 0 && (
+              <span className="bg-blue-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+                {activeFilterCount}
+              </span>
+            )}
+          </span>
+          <svg className={`w-4 h-4 text-gray-400 transition-transform ${filtersVisible ? 'rotate-180' : ''}`}
+            fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/>
+          </svg>
+        </button>
 
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              Filtrar por CCI
-            </label>
-            <select
-              value={filtroCCI}
-              onChange={e => setFiltroCCI(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="">Todos os CCIs</option>
-              {ccisUnicos.map((cci, index) => (
-                <option key={index} value={cci.toString()}>
-                  {cci}
-                </option>
-              ))}
-            </select>
-          </div>
+        {filtersVisible && (
+          <div className="px-5 sm:px-6 py-5 bg-gray-50/50 space-y-5">
 
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              Filtrar por Data de Vencimento
-            </label>
-            <div className="flex gap-2">
-              <div className="flex-1">
-                <label className="block text-xs text-gray-500 mb-1">De:</label>
-                <input
-                  type="date"
-                  value={filtroDataVencimentoInicio}
-                  onChange={e => setFiltroDataVencimentoInicio(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-              </div>
-              <div className="flex-1">
-                <label className="block text-xs text-gray-500 mb-1">Até:</label>
-                <input
-                  type="date"
-                  value={filtroDataVencimentoFim}
-                  onChange={e => setFiltroDataVencimentoFim(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
+            {/* Row 1: Receita · CCI · Vencimento (3 equal columns — all inputs at h-9) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+              <FilterSelect label="Receita" value={filtroReceita} onChange={setFiltroReceita}
+                options={receitasUnicas} placeholder="Todas as receitas"/>
+
+              <FilterSelect label="CCI" value={filtroCCI} onChange={setFiltroCCI}
+                options={ccisUnicos.map(String)} placeholder="Todos os CCIs"/>
+
+              {/* Vencimento: two date inputs side-by-side inside one cell */}
+              <div className="flex flex-col">
+                <span className="text-[10px] font-semibold uppercase tracking-widest text-gray-400 mb-1">
+                  Vencimento
+                </span>
+                <div className="grid grid-cols-2 gap-2 items-end">
+                  <DateInput label="De" value={filtroDataVencimentoInicio} onChange={setFiltroDataVencimentoInicio}/>
+                  <DateInput label="Até" value={filtroDataVencimentoFim}   onChange={setFiltroDataVencimentoFim}/>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
 
-        {/* Filtros de Imóvel */}
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mt-4 pt-4 border-t border-gray-300">
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              Filtrar por Logradouro
-            </label>
-            <select
-              value={filtroNomeLogra}
-              onChange={e => setFiltroNomeLogra(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="">Todos os logradouros</option>
-              {nomesLogra.map((nome, index) => (
-                <option key={index} value={nome}>
-                  {nome}
-                </option>
-              ))}
-            </select>
-          </div>
+            {/* Row 2: Imóvel filters */}
+            <div className="space-y-2">
+              <Divider label="Imóvel"/>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 items-end">
+                <FilterSelect label="Logradouro"  value={filtroNomeLogra}  onChange={setFiltroNomeLogra}  options={nomesLogra}  placeholder="Todos"/>
+                <FilterSelect label="Bairro"       value={filtroNomeBairro} onChange={setFiltroNomeBairro} options={nomesBairro} placeholder="Todos"/>
+                <FilterSelect label="Quadra"       value={filtroQuadra}     onChange={setFiltroQuadra}     options={quadras}     placeholder="Todas"/>
+                <FilterSelect label="Lote"         value={filtroLote}       onChange={setFiltroLote}       options={lotes}       placeholder="Todos"/>
+                <FilterSelect label="Apartamento"  value={filtroApto}       onChange={setFiltroApto}       options={aptos}       placeholder="Todos"/>
+              </div>
+            </div>
 
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              Filtrar por Bairro
-            </label>
-            <select
-              value={filtroNomeBairro}
-              onChange={e => setFiltroNomeBairro(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="">Todos os bairros</option>
-              {nomesBairro.map((nome, index) => (
-                <option key={index} value={nome}>
-                  {nome}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              Filtrar por Quadra
-            </label>
-            <select
-              value={filtroQuadra}
-              onChange={e => setFiltroQuadra(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="">Todas as quadras</option>
-              {quadras.map((quadra, index) => (
-                <option key={index} value={quadra}>
-                  {quadra}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              Filtrar por Lote
-            </label>
-            <select
-              value={filtroLote}
-              onChange={e => setFiltroLote(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="">Todos os lotes</option>
-              {lotes.map((lote, index) => (
-                <option key={index} value={lote}>
-                  {lote}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              Filtrar por Apartamento
-            </label>
-            <select
-              value={filtroApto}
-              onChange={e => setFiltroApto(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="">Todos os apartamentos</option>
-              {aptos.map((apto, index) => (
-                <option key={index} value={apto}>
-                  {apto}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {(filtroReceita ||
-          filtroCCI ||
-          filtroDataVencimentoInicio ||
-          filtroDataVencimentoFim ||
-          filtroNomeLogra ||
-          filtroNomeBairro ||
-          filtroQuadra ||
-          filtroLote ||
-          filtroApto) && (
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              onClick={() => {
-                setFiltroReceita('');
-                setFiltroCCI('');
-                setFiltroDataVencimentoInicio('');
-                setFiltroDataVencimentoFim('');
-                setFiltroNomeLogra('');
-                setFiltroNomeBairro('');
-                setFiltroQuadra('');
-                setFiltroLote('');
-                setFiltroApto('');
-              }}
-              className="text-xs text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1"
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-              Limpar filtros
-            </button>
+            {/* Clear */}
+            {activeFilterCount > 0 && (
+              <button onClick={clearFilters}
+                className="inline-flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-800 font-medium transition-colors">
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+                Limpar {activeFilterCount} filtro{activeFilterCount > 1 ? 's' : ''}
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      <div className="divide-y divide-gray-200">
-        {gruposParaExibir.map((grupo, grupoIndex) => {
-          const groupKey = `${grupo.type}-${grupo.key}`;
-          const isHovered = hoveredGroup === groupKey;
+      {/* ══ DEBT GROUPS ══════════════════════════════════════════════════════ */}
+      <div className="divide-y divide-gray-100">
+        {gruposParaExibir.map(grupo => {
+          const gk     = `${grupo.type}-${grupo.key}`;
+          const isOpen = expandedGroups.has(gk);
 
           return (
-            <div
-              key={groupKey}
-              className="group-container"
-              onMouseEnter={() => setHoveredGroup(groupKey)}
-              onMouseLeave={() => setHoveredGroup(null)}
-            >
-              {/* Cabeçalho do Grupo */}
-              <div
-                className={`bg-blue-50 border-l-4 border-blue-500 p-4 mb-4 mt-4 cursor-pointer transition-all duration-200 ${
-                  isHovered ? 'bg-blue-100 shadow-md' : 'hover:bg-blue-100'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-2">
-                      <h3 className="text-lg font-bold text-blue-900">
+            <div key={gk}>
+
+              {/* Group header */}
+              <button className="w-full text-left block" onClick={() => toggleGroup(gk)}>
+                <div className={`px-5 sm:px-6 py-4 border-l-4 border-blue-500 transition-colors
+                  ${isOpen ? 'bg-blue-50' : 'hover:bg-gray-50/80'}`}>
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1 min-w-0 space-y-1">
+                      {/* Type label */}
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-blue-500">
                         {grupo.type === 'cci' ? 'Imóvel' : 'Receita'}
-                      </h3>
-                      {!isHovered && (
-                        <span className="text-xs text-blue-600 bg-blue-200 px-2 py-1 rounded-full">
-                          Passe o mouse para ver débitos
-                        </span>
-                      )}
-                      {isHovered && (
-                        <span className="text-xs text-green-600 bg-green-200 px-2 py-1 rounded-full">
-                          Débitos visíveis
-                        </span>
-                      )}
-                    </div>
-                    {grupo.type === 'cci' && grupo.imovelInfo && (
-                      <div className="mt-2 grid grid-cols-2 md:grid-cols-5 gap-2 text-xs text-blue-700">
-                        <div>
-                          <span className="font-semibold">CCI:</span>{' '}
-                          {grupo.key}
+                      </span>
+                      {/* Title */}
+                      <p className="text-sm font-bold text-gray-900 leading-snug truncate">{grupo.label}</p>
+                      {/* Imóvel meta chips */}
+                      {grupo.type === 'cci' && grupo.imovelInfo && (
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+                          {[
+                            ['CCI', String(grupo.key)],
+                            ['Rua', grupo.imovelInfo.nomeLogra || grupo.imovelInfo.dsLograImovel],
+                            ['Qd.', grupo.imovelInfo.quadra || grupo.imovelInfo.quadraImovel],
+                            ['Lt.', grupo.imovelInfo.lote   || grupo.imovelInfo.loteImovel],
+                            ['Apt', grupo.imovelInfo.apto   || grupo.imovelInfo.apartamentoImovel || grupo.imovelInfo.apartamento],
+                            ['Bairro', grupo.imovelInfo.nomeBairro || grupo.imovelInfo.dsBairroImovel],
+                          ].filter(([, v]) => v).map(([k, v]) => (
+                            <span key={k as string} className="text-xs text-gray-500">
+                              <span className="font-semibold text-gray-700">{k as string}</span> {v as string}
+                            </span>
+                          ))}
                         </div>
-                        {(grupo.imovelInfo.nomeLogra ||
-                          grupo.imovelInfo.dsLograImovel) && (
-                          <div>
-                            <span className="font-semibold">Rua:</span>{' '}
-                            {grupo.imovelInfo.nomeLogra ||
-                              grupo.imovelInfo.dsLograImovel}
-                          </div>
-                        )}
-                        {(grupo.imovelInfo.quadra ||
-                          grupo.imovelInfo.quadraImovel) && (
-                          <div>
-                            <span className="font-semibold">Quadra:</span>{' '}
-                            {grupo.imovelInfo.quadra ||
-                              grupo.imovelInfo.quadraImovel}
-                          </div>
-                        )}
-                        {(grupo.imovelInfo.lote ||
-                          grupo.imovelInfo.loteImovel) && (
-                          <div>
-                            <span className="font-semibold">Lote:</span>{' '}
-                            {grupo.imovelInfo.lote ||
-                              grupo.imovelInfo.loteImovel}
-                          </div>
-                        )}
-                        {(grupo.imovelInfo.apto ||
-                          grupo.imovelInfo.apartamentoImovel ||
-                          grupo.imovelInfo.apartamento) && (
-                          <div>
-                            <span className="font-semibold">Apt:</span>{' '}
-                            {grupo.imovelInfo.apto ||
-                              grupo.imovelInfo.apartamentoImovel ||
-                              grupo.imovelInfo.apartamento}
-                          </div>
-                        )}
-                        {(grupo.imovelInfo.nomeBairro ||
-                          grupo.imovelInfo.dsBairroImovel) && (
-                          <div>
-                            <span className="font-semibold">Bairro:</span>{' '}
-                            {grupo.imovelInfo.nomeBairro ||
-                              grupo.imovelInfo.dsBairroImovel}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    <p className="text-xs text-blue-600 mt-2">
-                      {grupo.debts.length}{' '}
-                      {grupo.debts.length === 1 ? 'débito' : 'débitos'}
-                    </p>
+                      )}
+                      {/* Debt count */}
+                      <span className="text-xs text-gray-400">
+                        {grupo.debts.length} {grupo.debts.length === 1 ? 'débito' : 'débitos'}
+                      </span>
+                    </div>
+                    {/* Chevron */}
+                    <svg className={`w-4 h-4 text-gray-400 mt-1 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                      fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/>
+                    </svg>
                   </div>
                 </div>
-              </div>
+              </button>
 
-              {/* Débitos do Grupo - Ocultos por padrão, visíveis no hover */}
-              <div
-                className={`transition-all duration-300 ease-in-out ${
-                  isHovered
-                    ? 'opacity-100 max-h-[10000px] overflow-visible pointer-events-auto'
-                    : 'opacity-0 max-h-0 overflow-hidden pointer-events-none'
-                }`}
-              >
-                {grupo.debts.map((debt, index) => {
-                  const isExpanded = expandedDuams.has(debt.duam);
-                  const parcelasFiltradas =
-                    debt.duamParcelas?.filter(parcela => {
-                      const isPago =
-                        debt.flagPagamento === 1 || debt.flagPagamento === '1';
-                      const isParcelaZero =
-                        parcela.parcela === 0 || parcela.parcela === '0';
-                      return !(isPago && isParcelaZero);
+              {/* Group body */}
+              {isOpen && (
+                <div className="divide-y divide-gray-100 bg-white">
+                  {grupo.debts.map((debt, idx) => {
+                    const isDetailsOpen    = expandedDuamDetails.has(debt.duam);
+                    const parcelasFiltradas = debt.duamParcelas?.filter(p => {
+                      const isPago = debt.flagPagamento===1 || debt.flagPagamento==='1';
+                      const isZero = p.parcela===0 || p.parcela==='0';
+                      return !(isPago && isZero);
                     }) || [];
-                  const totalParcelas = parcelasFiltradas.length;
 
-                  const isDetailsExpanded = expandedDuamDetails.has(debt.duam);
+                    return (
+                      <div key={debt.duam || idx} className="px-5 sm:px-6 py-5">
 
-                  return (
-                    <div
-                      key={debt.duam || index}
-                      className="p-6"
-                    >
-                      {/* Cabeçalho do DUAM */}
-                      <div className="-m-6 p-6">
-                        <div className="flex items-center justify-between hover:bg-gray-50 transition-colors">
-                          <div className="flex-1 grid grid-cols-1 md:grid-cols-5 gap-4">
-                            <div>
-                              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                DUAM
-                              </p>
-                              <p className="text-lg font-bold text-blue-600">
-                                {debt.duam}
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                Receita
-                              </p>
-                              <p className="text-sm text-gray-900">
-                                {debt.nomeReceita || '-'}
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                CCI
-                              </p>
-                              <p className="text-sm text-gray-900">
-                                {debt.cci || '-'}
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                Referência
-                              </p>
-                              <p className="text-sm text-gray-900">
-                                {debt.mesRef
-                                  ? `${debt.mesRef.toString().padStart(2, '0')}/${debt.anoRef}`
-                                  : debt.anoRef || '-'}
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                Parcelas
-                              </p>
-                              <p className="text-sm text-gray-900">
-                                {totalParcelas} parcela(s)
-                              </p>
-                            </div>
-                          </div>
-                          <div className="ml-4 flex items-center gap-4">
-                            {getStatusBadge(debt)}
-                            <button
-                              onClick={e =>
-                                handlePrintDuam(e, debt.duam, 0, true)
-                              }
-                              disabled={printingDuams.has(
-                                `${debt.duam}_0_true`
-                              )}
-                              className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white text-xs font-semibold rounded hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-                              title="Imprimir todas as parcelas"
-                            >
-                              {printingDuams.has(`${debt.duam}_0_true`) ? (
-                                <>
-                                  <svg
-                                    className="animate-spin h-4 w-4"
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                  >
-                                    <circle
-                                      className="opacity-25"
-                                      cx="12"
-                                      cy="12"
-                                      r="10"
-                                      stroke="currentColor"
-                                      strokeWidth="4"
-                                    ></circle>
-                                    <path
-                                      className="opacity-75"
-                                      fill="currentColor"
-                                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                    ></path>
-                                  </svg>
-                                  Gerando...
-                                </>
-                              ) : (
-                                <>
-                                  <svg
-                                    className="w-4 h-4"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                  >
-                                    <path
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      strokeWidth={2}
-                                      d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"
-                                    />
-                                  </svg>
-                                  Imprimir Todas
-                                </>
-                              )}
-                            </button>
-                            <button
-                              onClick={() => toggleDuamDetails(debt.duam)}
-                              className="flex items-center gap-2 px-3 py-1.5 bg-gray-600 text-white text-xs font-semibold rounded hover:bg-gray-700 transition-colors"
-                              title={isDetailsExpanded ? "Ocultar detalhes" : "Ver mais detalhes"}
-                            >
-                              {isDetailsExpanded ? (
-                                <>
-                                  <svg
-                                    className="w-4 h-4"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                  >
-                                    <path
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      strokeWidth={2}
-                                      d="M5 15l7-7 7 7"
-                                    />
-                                  </svg>
-                                  Ver menos
-                                </>
-                              ) : (
-                                <>
-                                  <svg
-                                    className="w-4 h-4"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                  >
-                                    <path
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      strokeWidth={2}
-                                      d="M19 9l-7 7-7-7"
-                                    />
-                                  </svg>
-                                  Ver mais
-                                </>
-                              )}
-                            </button>
+                        {/* DUAM summary — all items aligned to baseline via items-end */}
+                        <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+
+                          <Field label="DUAM">
+                            <span className="text-lg font-black text-blue-600 leading-none">{debt.duam}</span>
+                          </Field>
+
+                          <Field label="Receita">
+                            <span className="font-medium">{debt.nomeReceita || '-'}</span>
+                          </Field>
+
+                          <Field label="CCI">
+                            <span>{debt.cci || '-'}</span>
+                          </Field>
+
+                          <Field label="Referência">
+                            <span>
+                              {debt.mesRef
+                                ? `${String(debt.mesRef).padStart(2,'0')}/${debt.anoRef}`
+                                : debt.anoRef || '-'}
+                            </span>
+                          </Field>
+
+                          <Field label="Parcelas">
+                            <span>{parcelasFiltradas.length} parcela{parcelasFiltradas.length !== 1 && 's'}</span>
+                          </Field>
+
+                          {/* Status + actions — pushed right on desktop, full-width row on mobile */}
+                          <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto sm:ml-auto pt-1 sm:pt-0">
+                            <StatusPill debt={debt}/>
+                            <Btn onClick={e => handlePrintDuam(e, debt.duam, 0, true)}
+                              loading={printingDuams.has(`${debt.duam}_0_true`)} loadingLabel="Gerando…"
+                              variant="primary" className="flex-1 sm:flex-none">
+                              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                                  d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                              </svg>
+                              Imprimir
+                            </Btn>
+                            <Btn onClick={() => toggleDuamDetails(debt.duam)} variant="ghost"
+                              className="flex-1 sm:flex-none">
+                              <svg className={`w-3.5 h-3.5 transition-transform ${isDetailsOpen ? 'rotate-180' : ''}`}
+                                fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/>
+                              </svg>
+                              {isDetailsOpen ? 'Ocultar' : 'Detalhar'}
+                            </Btn>
                           </div>
                         </div>
-                      </div>
 
-                      {/* Detalhes expandidos - Ocultos por padrão, visíveis ao clicar */}
-                      <div
-                        className={`transition-all duration-300 ease-in-out ${
-                          isDetailsExpanded
-                            ? 'opacity-100 max-h-[10000px] overflow-visible pointer-events-auto'
-                            : 'opacity-0 max-h-0 overflow-hidden pointer-events-none'
-                        }`}
-                      >
-                        {debt.duamParcelas && debt.duamParcelas.length > 0 && (
-                          <div className="mt-4 space-y-4">
-                            {debt.duamParcelas
-                              .filter(parcela => {
-                                // Não exibir parcela 0 se flagPagamento for igual a 1
-                                const isPago =
-                                  debt.flagPagamento === 1 ||
-                                  debt.flagPagamento === '1';
-                                const isParcelaZero =
-                                  parcela.parcela === 0 ||
-                                  parcela.parcela === '0';
-                                if (isPago && isParcelaZero) {
-                                  return false;
-                                }
-                                return true;
-                              })
-                              .map((parcela, pIndex) => {
-                                const dadosImovel =
-                                  debt.cci > 0
-                                    ? dadosImoveis.get(debt.cci)
-                                    : null;
-                                logger.debug('Dados do imóvel para DUAM:', debt.duam, 'CCI:', debt.cci);
-
-                                // Extrair valores com fallback para diferentes nomes de campos
-                                const nomeLogra =
-                                  dadosImovel?.nomeLogra ||
-                                  dadosImovel?.dsLograImovel ||
-                                  dadosImovel?.nomeLogradouro ||
-                                  dadosImovel?.logradouro;
-                                const nomeBairro =
-                                  dadosImovel?.nomeBairro ||
-                                  dadosImovel?.dsBairroImovel ||
-                                  dadosImovel?.bairro;
-                                const quadra =
-                                  dadosImovel?.quadra ||
-                                  dadosImovel?.quadraImovel;
-                                const lote =
-                                  dadosImovel?.lote || dadosImovel?.loteImovel;
-                                const apto =
-                                  dadosImovel?.apto ||
-                                  dadosImovel?.apartamentoImovel ||
-                                  dadosImovel?.apartamento;
-
-                                return (
-                                  <div
-                                    key={pIndex}
-                                    className="bg-gray-50 rounded-lg p-4 border border-gray-200"
-                                  >
-                                    {/* Informações do Imóvel (se houver CCI > 0) */}
-                                    {dadosImovel &&
-                                      (nomeLogra ||
-                                        nomeBairro ||
-                                        quadra ||
-                                        lote ||
-                                        apto) && (
-                                        <div className="mb-4 pb-4 border-b border-gray-300">
-                                          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">
-                                            Informações do Imóvel
-                                          </p>
-                                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
-                                            {nomeLogra && (
-                                              <div>
-                                                <p className="text-xs font-medium text-gray-500 mb-1">
-                                                  Logradouro
-                                                </p>
-                                                <p className="text-sm text-gray-900">
-                                                  {nomeLogra}
-                                                </p>
-                                              </div>
-                                            )}
-                                            {nomeBairro && (
-                                              <div>
-                                                <p className="text-xs font-medium text-gray-500 mb-1">
-                                                  Bairro
-                                                </p>
-                                                <p className="text-sm text-gray-900">
-                                                  {nomeBairro}
-                                                </p>
-                                              </div>
-                                            )}
-                                            {quadra && (
-                                              <div>
-                                                <p className="text-xs font-medium text-gray-500 mb-1">
-                                                  Quadra
-                                                </p>
-                                                <p className="text-sm text-gray-900">
-                                                  {String(quadra)}
-                                                </p>
-                                              </div>
-                                            )}
-                                            {lote && (
-                                              <div>
-                                                <p className="text-xs font-medium text-gray-500 mb-1">
-                                                  Lote
-                                                </p>
-                                                <p className="text-sm text-gray-900">
-                                                  {String(lote)}
-                                                </p>
-                                              </div>
-                                            )}
-                                            {apto && (
-                                              <div>
-                                                <p className="text-xs font-medium text-gray-500 mb-1">
-                                                  Apartamento
-                                                </p>
-                                                <p className="text-sm text-gray-900">
-                                                  {String(apto)}
-                                                </p>
-                                              </div>
-                                            )}
-                                          </div>
-                                        </div>
-                                      )}
-                                    <div className="flex justify-between items-start mb-4">
-                                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 flex-1">
-                                        <div>
-                                          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                            Parcela
-                                          </p>
-                                          <p className="text-sm font-semibold text-gray-900">
-                                            {parcela.parcela}
-                                          </p>
-                                        </div>
-                                        <div>
-                                          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                            Vencimento
-                                          </p>
-                                          <div className="flex items-center gap-2">
-                                            <p className="text-sm text-gray-900">
-                                              {formatDate(parcela.dataVenc)}
-                                            </p>
-                                            {isVencimentoEmAtraso(
-                                              parcela.dataVencAtu ||
-                                                parcela.dataVenc,
-                                              parcela.dataPgto
-                                            ) ? (
-                                              <span className="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800">
-                                                Vencimento em Atraso
-                                              </span>
-                                            ) : (
-                                              <span className="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">
-                                                Vencimento em Dia
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-                                        {parcela.dataVencAtu && (
-                                          <div>
-                                            <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                              Venc. Atualizado
-                                            </p>
-                                            <p className="text-sm text-gray-900">
-                                              {formatDate(parcela.dataVencAtu)}
-                                            </p>
-                                          </div>
-                                        )}
-                                        {parcela.dataPgto && (
-                                          <div>
-                                            <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                              Data Pagamento
-                                            </p>
-                                            <p className="text-sm text-green-600 font-semibold">
-                                              {formatDate(parcela.dataPgto)}
-                                            </p>
-                                          </div>
-                                        )}
-                                      </div>
-                                      <button
-                                        onClick={e =>
-                                          handlePrintDuam(
-                                            e,
-                                            debt.duam,
-                                            parcela.parcela,
-                                            false
-                                          )
-                                        }
-                                        disabled={printingDuams.has(
-                                          `${debt.duam}_${parcela.parcela}_false`
-                                        )}
-                                        className="ml-4 flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white text-xs font-semibold rounded hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-                                        title="Imprimir esta parcela"
-                                      >
-                                        {printingDuams.has(
-                                          `${debt.duam}_${parcela.parcela}_false`
-                                        ) ? (
-                                          <>
-                                            <svg
-                                              className="animate-spin h-4 w-4"
-                                              xmlns="http://www.w3.org/2000/svg"
-                                              fill="none"
-                                              viewBox="0 0 24 24"
-                                            >
-                                              <circle
-                                                className="opacity-25"
-                                                cx="12"
-                                                cy="12"
-                                                r="10"
-                                                stroke="currentColor"
-                                                strokeWidth="4"
-                                              ></circle>
-                                              <path
-                                                className="opacity-75"
-                                                fill="currentColor"
-                                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                              ></path>
-                                            </svg>
-                                            Gerando...
-                                          </>
-                                        ) : (
-                                          <>
-                                            <svg
-                                              className="w-4 h-4"
-                                              fill="none"
-                                              stroke="currentColor"
-                                              viewBox="0 0 24 24"
-                                            >
-                                              <path
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                                strokeWidth={2}
-                                                d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"
-                                              />
-                                            </svg>
-                                            Imprimir
-                                          </>
-                                        )}
-                                      </button>
-                                    </div>
-
-                                    {/* Valores da Parcela */}
-                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4 pt-4 border-t border-gray-300">
-                                      <div>
-                                        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                          Saldo
-                                        </p>
-                                        <p className="text-sm font-bold text-red-600">
-                                          {formatCurrency(
-                                            parcela.valorConvertido ||
-                                              parcela.valor
-                                          )}
-                                        </p>
-                                      </div>
-                                      {parcela.valorJuros > 0 && (
-                                        <div>
-                                          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                            Juros
-                                          </p>
-                                          <p className="text-sm text-orange-600">
-                                            {formatCurrency(parcela.valorJuros)}
-                                          </p>
-                                        </div>
-                                      )}
-                                      {parcela.valorMulta > 0 && (
-                                        <div>
-                                          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                            Multa
-                                          </p>
-                                          <p className="text-sm text-orange-600">
-                                            {formatCurrency(parcela.valorMulta)}
-                                          </p>
-                                        </div>
-                                      )}
-                                      {parcela.valorAtualizacao > 0 && (
-                                        <div>
-                                          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                            Atualização
-                                          </p>
-                                          <p className="text-sm text-orange-600">
-                                            {formatCurrency(
-                                              parcela.valorAtualizacao
-                                            )}
-                                          </p>
-                                        </div>
-                                      )}
-                                      {parcela.valorDesconto > 0 && (
-                                        <div>
-                                          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                            Desconto
-                                          </p>
-                                          <p className="text-sm text-green-600">
-                                            {formatCurrency(
-                                              parcela.valorDesconto
-                                            )}
-                                          </p>
-                                        </div>
-                                      )}
-                                      {parcela.valorPago > 0 && (
-                                        <div>
-                                          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                            Valor Pago
-                                          </p>
-                                          <p className="text-sm font-bold text-green-600">
-                                            {formatCurrency(parcela.valorPago)}
-                                          </p>
-                                        </div>
-                                      )}
-                                      <div>
-                                        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
-                                          Valor da Dívida
-                                        </p>
-                                        <p className="text-sm font-bold text-gray-900">
-                                          {formatCurrency(
-                                            parcela.valorDivida || parcela.valor
-                                          )}
-                                        </p>
-                                        <p className="text-xs text-gray-500 mt-1">
-                                          Flag Pagamento:{' '}
-                                          {debt.flagPagamento === 1 ||
-                                          debt.flagPagamento === '1'
-                                            ? 'Sim'
-                                            : 'Não'}
-                                        </p>
-                                      </div>
-                                    </div>
-                                  </div>
-                                );
-                              })}
+                        {/* Expanded parcelas */}
+                        {isDetailsOpen && parcelasFiltradas.length > 0 && (
+                          <div className="mt-4 space-y-3">
+                            {parcelasFiltradas.map((parcela, pIdx) => (
+                              <ParcelaCard
+                                key={pIdx}
+                                parcela={parcela}
+                                debt={debt}
+                                dadosImovel={debt.cci > 0 ? dadosImoveis.get(debt.cci) || null : null}
+                                onPrint={e => handlePrintDuam(e, debt.duam, parcela.parcela, false)}
+                                isPrinting={printingDuams.has(`${debt.duam}_${parcela.parcela}_false`)}
+                              />
+                            ))}
                           </div>
                         )}
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           );
         })}
       </div>
 
-      {/* Botão Ver Mais */}
+      {/* ══ LOAD MORE ════════════════════════════════════════════════════════ */}
       {temMaisItens && (
-        <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 text-center">
-          <button
-            onClick={handleVerMais}
-            className="px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2 mx-auto"
-          >
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-            Ver Mais ({totalItens - debtsCount} restantes)
-          </button>
-          <p className="text-xs text-gray-500 mt-2">
+        <div className="px-5 sm:px-6 py-5 border-t border-gray-100 bg-gray-50/50 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <p className="text-xs text-gray-400 order-2 sm:order-1">
             Mostrando {debtsCount} de {totalItens} débitos
           </p>
+          <button onClick={() => setItemsPerPage(p => p + 20)}
+            className="order-1 sm:order-2 inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700
+                       text-white text-sm font-semibold rounded-lg transition-colors w-full sm:w-auto justify-center">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/>
+            </svg>
+            Ver mais ({totalItens - debtsCount} restantes)
+          </button>
         </div>
       )}
 
-      {/* Total Geral */}
-      <div className="bg-gray-50 px-6 py-4 border-t border-gray-200">
-        <div className="flex justify-end items-center">
-          <span className="text-sm font-medium text-gray-500 mr-2">
-            Total Geral:
-          </span>
-          <span className="text-xl font-bold text-red-600">
-            {formatCurrency(calculateTotalDebt())}
-          </span>
+      {/* ══ GRAND TOTAL ══════════════════════════════════════════════════════ */}
+      <div className="px-5 sm:px-6 py-4 border-t border-gray-100 bg-gray-50/80">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-widest text-gray-400">Total Geral</span>
+          <span className="text-2xl font-black text-red-600 tabular-nums">{formatCurrency(calculateTotalDebt())}</span>
         </div>
       </div>
 
-      {/* Modal de Instruções para Gerar CND */}
+      {/* ══ CND MODAL ════════════════════════════════════════════════════════ */}
       {showCNDModal && taxpayer?.cpfCnpj && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-              <h3 className="text-lg font-bold text-gray-800">
-                Gerar Certidão Negativa de Débitos (CND)
-              </h3>
-              <button
-                onClick={() => setShowCNDModal(false)}
-                className="text-gray-400 hover:text-gray-600 transition-colors"
-                aria-label="Fechar"
-              >
-                <svg
-                  className="w-6 h-6"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
+        <Modal title="Gerar Certidão Negativa de Débitos (CND)" onClose={() => setShowCNDModal(false)}
+          footer={
+            <Btn onClick={() => setShowCNDModal(false)} variant="ghost">Fechar</Btn>
+          }>
+          <div className="space-y-4">
+            <InfoAlert color="blue">
+              <p className="font-semibold mb-0.5">Página do SIG aberta em nova aba</p>
+              <p className="text-xs">CPF/CNPJ: <span className="font-mono font-bold">{formatCpfCnpj(taxpayer.cpfCnpj)}</span></p>
+            </InfoAlert>
+            <div>
+              <p className="text-sm font-semibold text-gray-800 mb-3">Siga os passos na página aberta:</p>
+              <ol className="space-y-2 text-sm text-gray-700 list-decimal list-inside">
+                <li>Preencha o CPF/CNPJ: <code className="font-mono text-xs bg-gray-100 px-1.5 py-0.5 rounded">{taxpayer.cpfCnpj.replace(/\D/g,'')}</code></li>
+                <li>Clique em <strong>Pesquisar</strong></li>
+                <li>Clique em <strong>Imprimir certidão</strong></li>
+                <li>Informe a <strong>finalidade</strong></li>
+                <li>Clique em <strong>Confirmar</strong></li>
+              </ol>
             </div>
-
-            <div className="px-6 py-4">
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
-                <div className="flex items-start gap-3">
-                  <svg
-                    className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                  <div>
-                    <p className="text-sm font-semibold text-blue-900 mb-1">
-                      Página do SIG aberta em nova aba
-                    </p>
-                    <p className="text-sm text-blue-800">
-                      CPF/CNPJ:{' '}
-                      <span className="font-mono font-semibold">
-                        {formatCpfCnpj(taxpayer.cpfCnpj)}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <div>
-                  <h4 className="text-sm font-semibold text-gray-800 mb-3">
-                    Siga os passos abaixo na página aberta:
-                  </h4>
-                  <ol className="space-y-3 list-decimal list-inside">
-                    <li className="text-sm text-gray-700">
-                      <span className="font-semibold">
-                        Preencha o CPF/CNPJ:
-                      </span>{' '}
-                      <span className="font-mono bg-gray-100 px-2 py-1 rounded">
-                        {taxpayer.cpfCnpj.replace(/\D/g, '')}
-                      </span>{' '}
-                      (apenas números)
-                    </li>
-                    <li className="text-sm text-gray-700">
-                      <span className="font-semibold">
-                        Clique no botão "Pesquisar"
-                      </span>{' '}
-                      na página do SIG
-                    </li>
-                    <li className="text-sm text-gray-700">
-                      <span className="font-semibold">
-                        Clique em "Imprimir certidão"
-                      </span>
-                    </li>
-                    <li className="text-sm text-gray-700">
-                      <span className="font-semibold">
-                        Informe a finalidade
-                      </span>{' '}
-                      da certidão
-                    </li>
-                    <li className="text-sm text-gray-700">
-                      <span className="font-semibold">
-                        Clique em "Confirmar"
-                      </span>{' '}
-                      para gerar a CND
-                    </li>
-                  </ol>
-                </div>
-
-                <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                  <div className="flex items-start gap-2">
-                    <svg
-                      className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                      />
-                    </svg>
-                    <p className="text-sm text-yellow-800">
-                      <strong>Nota:</strong> Devido a políticas de segurança do
-                      navegador, algumas etapas precisam ser realizadas
-                      manualmente na página do SIG.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="px-6 py-4 border-t border-gray-200 flex justify-end gap-3">
-              <button
-                onClick={() => setShowCNDModal(false)}
-                className="px-4 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition-colors font-medium"
-              >
-                Fechar
-              </button>
-            </div>
+            <InfoAlert color="yellow">
+              Algumas etapas precisam ser realizadas manualmente por políticas de segurança do navegador.
+            </InfoAlert>
           </div>
-        </div>
+        </Modal>
       )}
 
-      {/* Modal de Alerta - Erro ao Gerar PDF */}
+      {/* ══ WHATSAPP ERROR MODAL ═════════════════════════════════════════════ */}
       {showWhatsAppAlert && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full">
-            <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-              <h3 className="text-lg font-bold text-gray-800">
-                Erro ao Gerar PDF
-              </h3>
-              <button
-                onClick={() => setShowWhatsAppAlert(false)}
-                className="text-gray-400 hover:text-gray-600 transition-colors"
-                aria-label="Fechar"
-              >
-                <svg
-                  className="w-6 h-6"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M6 18L18 6M6 6l12 12"
-                  />
+        <Modal title="Erro ao Gerar PDF" onClose={() => setShowWhatsAppAlert(false)}
+          footer={
+            <Btn onClick={() => setShowWhatsAppAlert(false)} variant="primary">Entendi</Btn>
+          }>
+          <div className="space-y-4">
+            <InfoAlert color="red">
+              <p className="font-semibold mb-0.5">Não foi possível gerar o PDF</p>
+              <p className="text-xs">Ocorreu um erro de conexão. Por favor, entre em contato com a Prefeitura.</p>
+            </InfoAlert>
+            <InfoAlert color="green">
+              <p className="font-semibold mb-2">Entre em contato pelo WhatsApp</p>
+              <a href="https://wa.me/556334125572" target="_blank" rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 font-bold underline hover:no-underline">
+                <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.883-3.544-.214-.361A9.87 9.87 0 012.002 12C2.002 6.551 6.438 2.116 11.886 2.116c2.64 0 5.122 1.03 6.98 2.898a9.825 9.825 0 012.893 6.98c0 5.449-4.436 9.884-9.884 9.884"/>
                 </svg>
-              </button>
-            </div>
-
-            <div className="px-6 py-4">
-              <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-4">
-                <div className="flex items-start gap-3">
-                  <svg
-                    className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                    />
-                  </svg>
-                  <div>
-                    <p className="text-sm font-semibold text-red-900 mb-1">
-                      Não foi possível gerar o PDF do boleto
-                    </p>
-                    <p className="text-sm text-red-800">
-                      Ocorreu um erro de conexão ao tentar gerar o PDF. Por favor, entre em contato com a Prefeitura.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-4">
-                <div className="flex items-start gap-3">
-                  <svg
-                    className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5"
-                    fill="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982a.5.5 0 01-.63-.616l.883-3.544-.214-.361a9.87 9.87 0 01-1.516-5.031c0-5.449 4.436-9.884 9.884-9.884 2.64 0 5.122 1.03 6.98 2.898a9.825 9.825 0 012.893 6.98c0 5.449-4.436 9.884-9.884 9.884m8.884-11.532h-.01a.5.5 0 00-.5.5v.01a.5.5 0 00.5.5h.01a.5.5 0 00.5-.5v-.01a.5.5 0 00-.5-.5m-1.5 0h-.01a.5.5 0 00-.5.5v.01a.5.5 0 00.5.5h.01a.5.5 0 00.5-.5v-.01a.5.5 0 00-.5-.5m-1.5 0h-.01a.5.5 0 00-.5.5v.01a.5.5 0 00.5.5h.01a.5.5 0 00.5-.5v-.01a.5.5 0 00-.5-.5" />
-                  </svg>
-                  <div>
-                    <p className="text-sm font-semibold text-green-900 mb-2">
-                      Entre em contato com a Prefeitura
-                    </p>
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="text-sm text-green-800 font-medium">
-                        WhatsApp:
-                      </span>
-                      <a
-                        href="https://wa.me/556334125572"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sm text-green-700 font-semibold hover:text-green-900 underline"
-                      >
-                        (63) 3412-5572
-                      </a>
-                    </div>
-                    <p className="text-xs text-green-700">
-                      Nossa equipe está pronta para ajudá-lo com a geração do boleto.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="px-6 py-4 border-t border-gray-200 flex justify-end">
-              <button
-                onClick={() => setShowWhatsAppAlert(false)}
-                className="px-4 py-2 bg-[var(--color-institutional)] text-white rounded-lg hover:bg-[var(--color-institutional-dark)] transition-colors font-medium"
-              >
-                Entendi
-              </button>
-            </div>
+                (63) 3412-5572
+              </a>
+              <p className="text-xs mt-1">Nossa equipe está pronta para ajudá-lo.</p>
+            </InfoAlert>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );
