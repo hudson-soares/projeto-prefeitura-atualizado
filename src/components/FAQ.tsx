@@ -12,7 +12,7 @@ const faqData: FAQItem[] = [
       'Para consultar seus débitos, acesse a opção "Consulta de Débitos Tributários" na página inicial, informe seu CPF ou CNPJ e clique em "Consultar". O sistema irá buscar e exibir todos os débitos vinculados ao seu cadastro.',
   },
   {
-    question: 'O que é uma DUAM?',
+    question: 'O que é o DUAM?',
     answer:
       'DUAM significa "Débito Único de Arrecadação Municipal". É um documento que consolida os débitos tributários de um contribuinte, incluindo impostos, taxas e contribuições de melhoria devidos ao município.',
   },
@@ -37,9 +37,9 @@ const faqData: FAQItem[] = [
       'O Espelho do Imóvel é um documento que contém todas as informações cadastrais detalhadas de um imóvel, incluindo dados do proprietário, características físicas, valores venais, área construída, entre outras informações relevantes.',
   },
   {
-    question: 'Como imprimir uma DUAM específica?',
+    question: 'Como imprimir o DUAM específica?',
     answer:
-      'Na tabela de débitos, localize a DUAM desejada e clique no botão "Imprimir" ao lado dela. Você pode escolher imprimir uma parcela específica ou todas as parcelas da DUAM. O PDF será gerado e aberto em uma nova aba.',
+      'Na tabela de débitos, localize o DUAM desejada e clique no botão "Imprimir" ao lado dela. Você pode escolher imprimir uma parcela específica ou todas as parcelas de DUAM. O PDF será gerado e aberto em uma nova aba.',
   },
   {
     question: 'Os débitos pagos aparecem na consulta?',

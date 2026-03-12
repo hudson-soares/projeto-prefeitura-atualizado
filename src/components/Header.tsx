@@ -42,7 +42,7 @@ const Header: React.FC = () => {
                 />
               </div>
               <div className="flex-1 min-w-0">
-                <h1 className="text-xl md:text-2xl font-bold tracking-tight leading-tight text-[var(--color-institutional)]">
+                <h1 className="text-xl md:text-2xl font-bold tracking-tight leading-tight ">
                   Secretaria da Fazenda
                 </h1>
                
