@@ -169,6 +169,21 @@ export function useConsultaDebitosImovel() {
     [state.imoveis]
   );
 
+  /**
+   * Volta para a etapa de seleção de imóvel
+   * mantendo contribuinte, token e lista de imóveis já consultados
+   */
+  const voltarParaSelecaoImovel = useCallback(() => {
+    setState(prev => ({
+      ...prev,
+      selectedImovel: null,
+      debts: [],
+      hasSelectedImovel: false,
+      isLoadingDebts: false,
+      error: null,
+    }));
+  }, []);
+
   return {
     // Estado
     taxpayer: state.taxpayer,
@@ -185,6 +200,7 @@ export function useConsultaDebitosImovel() {
     // Ações
     consultarContribuinte,
     consultarDebitos,
+    voltarParaSelecaoImovel,
     clearError,
     reset,
   };

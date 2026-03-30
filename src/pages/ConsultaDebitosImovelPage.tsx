@@ -34,6 +34,7 @@ export default function ConsultaDebitosImovelPage() {
     hasSelectedImovel,
     consultarContribuinte,
     consultarDebitos,
+    voltarParaSelecaoImovel,
     clearError,
   } = useConsultaDebitosImovel();
 
@@ -122,9 +123,30 @@ export default function ConsultaDebitosImovelPage() {
         {hasSelectedImovel && selectedImovel && taxpayer && token && (
           <div className="animate-fade-in-up">
             <div className="bg-blue-50 px-6 py-4 rounded-lg border border-blue-200 mb-6">
-              <h2 className="text-xl font-bold text-blue-900 mb-2">
-                Débitos do Imóvel Selecionado
-              </h2>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-2">
+                <h2 className="text-xl font-bold text-blue-900">
+                  Débitos do Imóvel Selecionado
+                </h2>
+                <button
+                  onClick={voltarParaSelecaoImovel}
+                  className="inline-flex items-center gap-2 text-sm font-medium text-blue-700 hover:text-blue-900 transition-colors"
+                >
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M10 19l-7-7m0 0l7-7m-7 7h18"
+                    />
+                  </svg>
+                  Selecionar outro imóvel
+                </button>
+              </div>
               <p className="text-sm text-blue-700">
                 <strong>Inscrição:</strong>{' '}
                 {selectedImovel.inscricao_imovel || '-'} |<strong> CCI:</strong>{' '}
