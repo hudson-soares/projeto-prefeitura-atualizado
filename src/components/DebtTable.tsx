@@ -23,10 +23,20 @@ const formatCurrency = (value: number) => {
 const formatDate = (dateString?: string) => {
   if (!dateString) return '-';
   try {
+    // Para strings no padrão ISO (yyyy-mm-dd...), renderiza a data civil
+    // sem deslocamento de fuso horário (evita exibir dia anterior).
+    const isoDateMatch = dateString.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoDateMatch) {
+      const [, year, month, day] = isoDateMatch;
+      return `${day}/${month}/${year}`;
+    }
+
     const d = new Date(dateString);
     if (isNaN(d.getTime())) return dateString;
     return new Intl.DateTimeFormat('pt-BR').format(d);
-  } catch { return dateString; }
+  } catch {
+    return dateString;
+  }
 };
 
 const formatCpfCnpj = (v: string): string => {
