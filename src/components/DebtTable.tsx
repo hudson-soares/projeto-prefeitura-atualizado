@@ -22,11 +22,41 @@ const formatCurrency = (value: number) => {
   }).format(value);
 };
 
+const parseDateSafe = (value?: string): Date | null => {
+  if (!value) return null;
+
+  // Evita deslocamento de fuso em datas no formato YYYY-MM-DD
+  const dateOnlyMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnlyMatch) {
+    const [, year, month, day] = dateOnlyMatch;
+    return new Date(Number(year), Number(month) - 1, Number(day));
+  }
+
+  // Evita deslocamento de fuso em datetime sem timezone explícito
+  const dateTimeNoTzMatch = value.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/
+  );
+  if (dateTimeNoTzMatch) {
+    const [, year, month, day, hour, minute, second] = dateTimeNoTzMatch;
+    return new Date(
+      Number(year),
+      Number(month) - 1,
+      Number(day),
+      Number(hour),
+      Number(minute),
+      Number(second || 0)
+    );
+  }
+
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
 const formatDate = (dateString?: string) => {
   if (!dateString) return '-';
   try {
-    const date = new Date(dateString);
-    if (isNaN(date.getTime())) return dateString;
+    const date = parseDateSafe(dateString);
+    if (!date) return dateString;
     return new Intl.DateTimeFormat('pt-BR').format(date);
   } catch (e) {
     return dateString;
@@ -74,7 +104,8 @@ const isVencimentoEmAtraso = (
   if (dataPgto) return false; // Se já foi pago, não está em atraso
 
   try {
-    const vencimento = new Date(dataVenc);
+    const vencimento = parseDateSafe(dataVenc);
+    if (!vencimento) return false;
     const hoje = new Date();
     hoje.setHours(0, 0, 0, 0);
     vencimento.setHours(0, 0, 0, 0);
@@ -274,17 +305,18 @@ const DebtTable: React.FC<DebtTableProps> = ({
       // Filtro por Data de Vencimento (intervalo)
       if (filtroDataVencimentoInicio || filtroDataVencimentoFim) {
         const dataInicio = filtroDataVencimentoInicio
-          ? new Date(filtroDataVencimentoInicio)
+          ? parseDateSafe(filtroDataVencimentoInicio)
           : null;
         const dataFim = filtroDataVencimentoFim
-          ? new Date(filtroDataVencimentoFim)
+          ? parseDateSafe(filtroDataVencimentoFim)
           : null;
 
         if (dataInicio) dataInicio.setHours(0, 0, 0, 0);
         if (dataFim) dataFim.setHours(23, 59, 59, 999);
 
         const temParcelaNoIntervalo = debt.duamParcelas?.some(parcela => {
-          const dataVenc = new Date(parcela.dataVencAtu || parcela.dataVenc);
+          const dataVenc = parseDateSafe(parcela.dataVencAtu || parcela.dataVenc);
+          if (!dataVenc) return false;
           dataVenc.setHours(0, 0, 0, 0);
 
           const dentroDoIntervalo =
